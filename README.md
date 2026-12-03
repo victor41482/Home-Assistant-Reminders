@@ -123,6 +123,27 @@ actions:
       message: "Husk: {{ trigger.event.data.title }}"
 ```
 
+### Stemmestyring (Assist)
+
+Med Home Assistants egen stemmeassistent kan du sige eller skrive:
+
+| Sætning | Resultat |
+| ------- | -------- |
+| *Mind mig om at ringe til mor i morgen kl 8* | „Ringe til mor“, i morgen kl. 08.00 |
+| *Påmind mig om mælk på indkøbslisten* | „Mælk“ i listen Indkøb |
+| *Husk mig på affald på fredag* | „Affald“, fredag (hele dagen) |
+| *Mind mig om at slukke ovnen om en halv time* | om 30 minutter |
+| *Mind mig om vande blomster halv ni* | kl. 20.30 (eller 08.30, hvis det er tidligt) |
+| *Hvad skal jeg huske i dag?* | Læser dagens påmindelser op |
+
+Den forstår *i dag*, *i morgen*, *i overmorgen*, ugedage, *om 3 dage*, *om en
+uge*, datoer som *5. maj* og *24/12*, *kl 8*, *klokken 14.30*, *halv ni*,
+*kvart over 7*, *kvart i 8*, *i morgen tidlig*, *i formiddag*, *i
+eftermiddag*, *i aften* og *om 10 minutter / en time / et kvarter*. Et
+klokkeslæt uden dag, der allerede er passeret, betyder i aften, hvis det
+passer, ellers i morgen. Engelsk virker også (*remind me to call mom tomorrow
+at 8*).
+
 ### Kortet
 
 ```yaml

@@ -10,6 +10,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .alerts import ReminderAlerts
 from .const import CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL, DOMAIN
+from .conversation import async_setup_conversation
 from .frontend import async_register_frontend, async_register_panel, async_remove_panel
 from .services import async_setup_services
 from .store import ReminderStore
@@ -36,6 +37,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HaRemindersConfigEntry) 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     alerts = ReminderAlerts(hass, store, dict(entry.options))
     entry.async_on_unload(alerts.async_start())
+    if "conversation" in hass.config.components:
+        entry.async_on_unload(async_setup_conversation(hass, store))
     await async_register_frontend(hass)
     if entry.options.get(
         CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL

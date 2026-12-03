@@ -1,3 +1,7 @@
 # Pins Home Assistant to the version supported by the test harness.
 pytest-homeassistant-custom-component==0.13.375
 python-dateutil>=2.8.2
+# Assist tests (the conversation integration's requirements)
+hassil==3.12.1
+home-assistant-intents==2026.10.6
+gazetteer-matcher==1.1.0

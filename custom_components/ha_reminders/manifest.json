@@ -2,6 +2,7 @@
   "domain": "ha_reminders",
   "name": "HA Reminders",
   "after_dependencies": [
+    "conversation",
     "frontend",
     "panel_custom"
   ],
