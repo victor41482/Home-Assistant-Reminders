@@ -60,7 +60,7 @@ Underopgaver vises kun i kortet.
 | -------- | ----------- |
 | `ha_reminders.add` | Tilføj en påmindelse (titel, liste, dato, prioritet, flag, tags, gentagelse …) |
 | `ha_reminders.complete` | Fuldfør eller genåbn en påmindelse |
-| `ha_reminders.snooze` | Udsæt en påmindelse (standard 1 time). Datoen flyttes ikke, så gentagelser holder deres rytme |
+| `ha_reminders.snooze` | Udsæt en påmindelse (standard som indstillet, 60 minutter). Datoen flyttes ikke, så gentagelser holder deres rytme |
 | `ha_reminders.flag` | Sæt eller fjern flag |
 | `ha_reminders.move` | Flyt til en anden placering, liste eller overordnet påmindelse |
 
@@ -84,7 +84,9 @@ sted, som påmindelsen er knyttet til, sender integrationen hændelsen
 `ha_reminders_reminder_due`. Påmindelser uden klokkeslæt giver besked kl. 9:00
 (kan ændres). Hver påmindelse giver besked én gang; ændrer du tidspunktet
 eller udsætter den, giver den besked igen. Påmindelser, der forfaldt, mens
-Home Assistant var slukket, giver besked ved opstart.
+Home Assistant var slukket, giver besked, når Home Assistant er startet. Et
+tidspunkt, der allerede er passeret, når du opretter påmindelsen, giver ingen
+besked.
 
 Under **Indstillinger → Enheder og tjenester → HA Reminders → Konfigurer**
 kan du vælge:

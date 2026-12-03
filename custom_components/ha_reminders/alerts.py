@@ -36,6 +36,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
@@ -80,6 +81,9 @@ class ReminderAlerts:
         )
         self._cancel_timer: CALLBACK_TYPE | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
+        # Alerts wait until Home Assistant has started, so automations and
+        # notify services exist when the first (missed) alerts go out.
+        self._started = False
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -87,7 +91,8 @@ class ReminderAlerts:
 
     @callback
     def async_start(self) -> CALLBACK_TYPE:
-        """Start listening and fire alerts missed while stopped."""
+        """Start listening; fire alerts missed while stopped once HA runs."""
+        self.store.all_day_time = self.all_day_time
         self._unsubs.append(self.store.async_add_listener(self._schedule))
         self._unsubs.append(
             self.hass.bus.async_listen(
@@ -101,8 +106,13 @@ class ReminderAlerts:
                 EVENT_MOBILE_APP_ACTION, self._handle_notification_action
             )
         )
-        self._check_due(dt_util.utcnow())
+        self._unsubs.append(async_at_started(self.hass, self._handle_started))
         return self.async_stop
+
+    @callback
+    def _handle_started(self, hass: HomeAssistant) -> None:
+        self._started = True
+        self._check_due(dt_util.utcnow())
 
     @callback
     def async_stop(self) -> None:
@@ -145,6 +155,8 @@ class ReminderAlerts:
     @callback
     def _check_due(self, now: datetime) -> None:
         """Alert every reminder whose alert time has passed, then reschedule."""
+        if not self._started:
+            return
         due = [
             reminder
             for reminder in self.store.reminders()

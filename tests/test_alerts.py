@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -24,6 +24,7 @@ from custom_components.ha_reminders.const import (
 from custom_components.ha_reminders.models import LocationEvent, LocationTrigger
 from custom_components.ha_reminders.store import (
     STORAGE_KEY,
+    STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
     ReminderStore,
 )
@@ -451,3 +452,78 @@ async def test_snooze_without_timezone_is_rejected(
     reminder = store.async_create_reminder(_inbox(store), "A")
     with pytest.raises(ReminderValidationError):
         store.async_snooze(reminder.id, datetime(2027, 1, 4, 9, 0))
+
+
+# ---------------------------------------------------------------------------
+# Startup and past alert times
+# ---------------------------------------------------------------------------
+
+
+async def test_missed_alerts_wait_until_started(
+    hass: HomeAssistant, setup: Any, hass_storage: dict[str, Any]
+) -> None:
+    """On a real boot, missed alerts go out after automations have loaded."""
+    hass_storage[STORAGE_KEY] = {
+        "version": STORAGE_VERSION,
+        "minor_version": STORAGE_MINOR_VERSION,
+        "key": STORAGE_KEY,
+        "data": {
+            "lists": [{"id": "l1", "name": "Liste"}],
+            "reminders": [
+                {
+                    "id": "missed",
+                    "list_id": "l1",
+                    "title": "Glemt",
+                    "due": "2027-01-04T06:00:00+01:00",
+                }
+            ],
+        },
+    }
+    calls = async_mock_service(hass, "notify", "mobile_app_telefon")
+    events = async_capture_events(hass, EVENT_REMINDER_DUE)
+    hass.set_state(CoreState.not_running)
+
+    entry = await setup(**{CONF_NOTIFY_SERVICES: ["mobile_app_telefon"]})
+    assert events == []
+    assert entry.runtime_data.get_reminder("missed").alerted is None
+
+    await hass.async_start()
+    await hass.async_block_till_done()
+    assert [event.data["id"] for event in events] == ["missed"]
+    assert len(calls) == 1
+
+
+async def test_alert_time_already_past_when_set_does_not_fire(
+    hass: HomeAssistant, setup: Any, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await setup()
+    store: ReminderStore = entry.runtime_data
+    events = async_capture_events(hass, EVENT_REMINDER_DUE)
+    await _advance(hass, freezer, local(2027, 1, 4, 10, 0))
+
+    # All-day for today after 09:00, and a time earlier today.
+    milk = store.async_create_reminder(_inbox(store), "Mælk", due=date(2027, 1, 4))
+    store.async_create_reminder(_inbox(store), "Før", due=local(2027, 1, 4, 6, 0))
+    later = store.async_create_reminder(_inbox(store), "Senere")
+    store.async_update_reminder(later.id, due=local(2027, 1, 4, 8, 0))
+    await _advance(hass, freezer, local(2027, 1, 4, 10, 1))
+    assert events == []
+
+    # Moving it into the future alerts again.
+    store.async_update_reminder(milk.id, due=date(2027, 1, 5))
+    await _advance(hass, freezer, local(2027, 1, 5, 9, 0, 1))
+    assert [event.data["title"] for event in events] == ["Mælk"]
+
+
+async def test_snooze_service_uses_configured_duration(
+    hass: HomeAssistant, setup: Any
+) -> None:
+    entry = await setup(**{CONF_SNOOZE_MINUTES: 20})
+    store: ReminderStore = entry.runtime_data
+    reminder = store.async_create_reminder(
+        _inbox(store), "A", due=local(2027, 1, 4, 8, 0)
+    )
+    await hass.services.async_call(
+        DOMAIN, "snooze", {"reminder_id": reminder.id}, blocking=True
+    )
+    assert store.get_reminder(reminder.id).snoozed_until == local(2027, 1, 4, 7, 20)
