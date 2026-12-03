@@ -1,0 +1,3 @@
+# Pins Home Assistant to the version supported by the test harness.
+pytest-homeassistant-custom-component==0.13.375
+python-dateutil>=2.8.2

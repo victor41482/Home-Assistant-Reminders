@@ -1,0 +1,40 @@
+[project]
+name = "ha-reminders"
+version = "0.0.0"
+description = "Apple Reminders-style reminders for Home Assistant (custom integration + card)"
+readme = "README.md"
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+target-version = "py314"
+src = ["custom_components", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "A", "ASYNC", "B", "C4", "D", "E", "F", "G", "I", "LOG", "N", "PERF",
+  "PIE", "PL", "PT", "RET", "RUF", "SIM", "SLF", "T20", "TID", "UP", "W",
+]
+ignore = [
+  "D202",    # no blank line after function docstring (conflicts with formatter)
+  "D203",    # one-blank-line-before-class (conflicts with D211)
+  "D213",    # multi-line-summary-second-line (conflicts with D212)
+  "PLR0911", # too many return statements
+  "PLR0912", # too many branches
+  "PLR0913", # too many arguments
+  "PLR0915", # too many statements
+  "PLR2004", # magic value comparison
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D100", "D103", "D104", "SLF001", "PLC0415"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components"]
+combine-as-imports = true
