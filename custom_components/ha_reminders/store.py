@@ -15,12 +15,17 @@ import re
 from typing import Any, Final
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
 from .const import DOMAIN
+from .errors import (
+    ListNotFoundError,
+    ReminderError,
+    ReminderNotFoundError,
+    ReminderValidationError,
+)
 from .models import (
     DEFAULT_COLOR,
     DEFAULT_ICON,
@@ -64,22 +69,6 @@ class _Unset:
 
 
 UNSET: Final = _Unset()
-
-
-class ReminderError(HomeAssistantError):
-    """Base error for HA Reminders."""
-
-
-class ListNotFoundError(ReminderError):
-    """Raised when a list id does not exist."""
-
-
-class ReminderNotFoundError(ReminderError):
-    """Raised when a reminder id does not exist."""
-
-
-class ReminderValidationError(ReminderError):
-    """Raised when input is invalid."""
 
 
 class _RemindersStorage(Store[dict[str, Any]]):
@@ -211,14 +200,14 @@ class ReminderStore:
         try:
             return self._lists[list_id]
         except KeyError:
-            raise ListNotFoundError(f"List {list_id} not found") from None
+            raise ListNotFoundError(list_id) from None
 
     def get_reminder(self, reminder_id: str) -> Reminder:
         """Return a reminder by id."""
         try:
             return self._reminders[reminder_id]
         except KeyError:
-            raise ReminderNotFoundError(f"Reminder {reminder_id} not found") from None
+            raise ReminderNotFoundError(reminder_id) from None
 
     def reminders(
         self,
@@ -499,7 +488,6 @@ class ReminderStore:
                 ],
                 previous_id,
                 reminder_id,
-                ReminderValidationError,
             )
 
         old_list, old_parent = reminder.list_id, reminder.parent_id
@@ -600,16 +588,23 @@ class ReminderStore:
         """Subtasks are one level deep and live in their parent's list."""
         parent = self.get_reminder(parent_id)
         if child_id is not None and parent_id == child_id:
-            raise ReminderValidationError("A reminder cannot be its own parent")
+            raise ReminderValidationError(
+                "own_parent", "A reminder cannot be its own parent"
+            )
         if parent.parent_id is not None:
-            raise ReminderValidationError("Subtasks cannot have subtasks")
+            raise ReminderValidationError(
+                "nested_subtask", "Subtasks cannot have subtasks"
+            )
         if parent.list_id != list_id:
-            raise ReminderValidationError("A subtask must be in its parent's list")
+            raise ReminderValidationError(
+                "subtask_other_list", "A subtask must be in its parent's list"
+            )
         if child_id is not None and self._siblings(
             self._reminders[child_id].list_id, child_id
         ):
             raise ReminderValidationError(
-                "A reminder with subtasks cannot become a subtask"
+                "parent_has_subtasks",
+                "A reminder with subtasks cannot become a subtask",
             )
 
     def _insert(self, reminder: Reminder, previous_id: str | _Unset | None) -> None:
@@ -622,9 +617,7 @@ class ReminderStore:
         if isinstance(previous_id, _Unset):
             index = len(siblings)
         else:
-            index = _index_after(
-                siblings, previous_id, reminder.id, ReminderValidationError
-            )
+            index = _index_after(siblings, previous_id, reminder.id)
         siblings.insert(index, reminder)
         self._reminders[reminder.id] = reminder
         for order, item in enumerate(siblings):
@@ -641,30 +634,38 @@ def _index_after(
     items: list[Any],
     previous_id: str | None,
     own_id: str,
-    error: type[ReminderError],
+    not_found: type[ReminderError] | None = None,
 ) -> int:
     """Return the insert index just after ``previous_id`` (0 when None)."""
     if previous_id is None:
         return 0
     if previous_id == own_id:
-        raise ReminderValidationError("Cannot move an item after itself")
+        raise ReminderValidationError(
+            "move_after_self", "Cannot move an item after itself"
+        )
     for index, item in enumerate(items):
         if item.id == previous_id:
             return index + 1
-    raise error(f"{previous_id} is not a sibling of {own_id}")
+    if not_found is not None:
+        raise not_found(previous_id)
+    raise ReminderValidationError(
+        "not_a_sibling",
+        f"{previous_id} is not a sibling of {own_id}",
+        previous_id=previous_id,
+    )
 
 
 def _clean_title(title: str) -> str:
     title = (title or "").strip()
     if not title:
-        raise ReminderValidationError("Title must not be empty")
+        raise ReminderValidationError("empty_title", "Title must not be empty")
     return title
 
 
 def _clean_name(name: str) -> str:
     name = (name or "").strip()
     if not name:
-        raise ReminderValidationError("List name must not be empty")
+        raise ReminderValidationError("empty_list_name", "List name must not be empty")
     return name
 
 
@@ -672,14 +673,18 @@ def _clean_color(color: str) -> str:
     color = LIST_COLORS.get(color, color)
     if not _HEX_COLOR_RE.match(color):
         raise ReminderValidationError(
-            f"Invalid color {color!r}: use #RRGGBB or one of {', '.join(LIST_COLORS)}"
+            "invalid_color",
+            f"Invalid color {color!r}: use #RRGGBB or one of {', '.join(LIST_COLORS)}",
+            color=color,
         )
     return color.upper()
 
 
 def _clean_icon(icon: str) -> str:
     if not icon or ":" not in icon:
-        raise ReminderValidationError(f"Invalid icon {icon!r}: use e.g. mdi:cart")
+        raise ReminderValidationError(
+            "invalid_icon", f"Invalid icon {icon!r}: use e.g. mdi:cart", icon=icon
+        )
     return icon
 
 
@@ -687,7 +692,9 @@ def _clean_priority(priority: Priority | str) -> Priority:
     try:
         return Priority(priority)
     except ValueError:
-        raise ReminderValidationError(f"Invalid priority {priority!r}") from None
+        raise ReminderValidationError(
+            "invalid_priority", f"Invalid priority {priority!r}", priority=priority
+        ) from None
 
 
 def _clean_tags(tags: Iterable[str]) -> tuple[str, ...]:
@@ -713,11 +720,15 @@ def _clean_recurrence(rule: str | None, due: Due | None) -> str | None:
     if not rule:
         return None
     if due is None:
-        raise ReminderValidationError("A recurring reminder needs a due date")
+        raise ReminderValidationError(
+            "recurrence_needs_due", "A recurring reminder needs a due date"
+        )
     try:
         return validate_rule(rule, due)
     except InvalidRecurrenceError as err:
-        raise ReminderValidationError(str(err)) from err
+        raise ReminderValidationError(
+            "invalid_recurrence", str(err), error=str(err)
+        ) from err
 
 
 __all__ = [

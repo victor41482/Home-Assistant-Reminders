@@ -9,5 +9,188 @@
     "abort": {
       "single_instance_allowed": "Allerede konfigureret. Kun én konfiguration er mulig."
     }
+  },
+  "services": {
+    "add": {
+      "name": "Tilføj påmindelse",
+      "description": "Tilføjer en påmindelse til en liste.",
+      "fields": {
+        "title": {
+          "name": "Titel",
+          "description": "Hvad du vil mindes om."
+        },
+        "list": {
+          "name": "Liste",
+          "description": "Listens navn, liste-ID eller todo-entitet. Standard er den første liste."
+        },
+        "notes": {
+          "name": "Noter",
+          "description": "Ekstra noter."
+        },
+        "due_date": {
+          "name": "Dato",
+          "description": "Forfaldsdato (hele dagen)."
+        },
+        "due_datetime": {
+          "name": "Dato og tid",
+          "description": "Forfaldsdato med klokkeslæt."
+        },
+        "priority": {
+          "name": "Prioritet",
+          "description": "Påmindelsens prioritet."
+        },
+        "flagged": {
+          "name": "Markeret",
+          "description": "Markér påmindelsen med et flag."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Tags uden #."
+        },
+        "url": {
+          "name": "URL",
+          "description": "Et link knyttet til påmindelsen."
+        },
+        "recurrence": {
+          "name": "Gentag",
+          "description": "Gentagelsesregel (RRULE), fx FREQ=WEEKLY;BYDAY=MO. Kræver en dato."
+        },
+        "parent_id": {
+          "name": "Overordnet påmindelse",
+          "description": "ID på den påmindelse, som dette er en underopgave til."
+        }
+      }
+    },
+    "complete": {
+      "name": "Fuldfør påmindelse",
+      "description": "Markerer en påmindelse som fuldført. En gentagende påmindelse får sin næste forekomst.",
+      "fields": {
+        "reminder_id": {
+          "name": "Påmindelses-ID",
+          "description": "Påmindelsens ID."
+        },
+        "completed": {
+          "name": "Fuldført",
+          "description": "Slå fra for at genåbne påmindelsen."
+        }
+      }
+    },
+    "snooze": {
+      "name": "Udsæt påmindelse",
+      "description": "Flytter en påmindelses tidspunkt til senere.",
+      "fields": {
+        "reminder_id": {
+          "name": "Påmindelses-ID",
+          "description": "Påmindelsens ID."
+        },
+        "duration": {
+          "name": "Varighed",
+          "description": "Udsæt så længe fra nu (standard 1 time)."
+        },
+        "until": {
+          "name": "Indtil",
+          "description": "Udsæt til denne dato og tid."
+        }
+      }
+    },
+    "flag": {
+      "name": "Markér påmindelse",
+      "description": "Sætter eller fjerner flaget på en påmindelse.",
+      "fields": {
+        "reminder_id": {
+          "name": "Påmindelses-ID",
+          "description": "Påmindelsens ID."
+        },
+        "flagged": {
+          "name": "Markeret",
+          "description": "Slå fra for at fjerne flaget."
+        }
+      }
+    },
+    "move": {
+      "name": "Flyt påmindelse",
+      "description": "Flytter en påmindelse til en anden placering, liste eller overordnet påmindelse.",
+      "fields": {
+        "reminder_id": {
+          "name": "Påmindelses-ID",
+          "description": "Påmindelsens ID."
+        },
+        "list": {
+          "name": "Liste",
+          "description": "Målliste: navn, liste-ID eller todo-entitet."
+        },
+        "parent_id": {
+          "name": "Overordnet påmindelse",
+          "description": "Gør den til underopgave af denne påmindelse. Lad stå tom for at beholde den nuværende."
+        },
+        "previous_id": {
+          "name": "Placér efter",
+          "description": "ID på den påmindelse, den skal placeres efter. Tom placerer den øverst."
+        }
+      }
+    }
+  },
+  "selector": {
+    "priority": {
+      "options": {
+        "none": "Ingen",
+        "low": "Lav",
+        "medium": "Mellem",
+        "high": "Høj"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Reminders er ikke sat op."
+    },
+    "no_lists": {
+      "message": "Der er ingen lister at tilføje påmindelsen til."
+    },
+    "list_not_found": {
+      "message": "Listen {list_id} blev ikke fundet."
+    },
+    "reminder_not_found": {
+      "message": "Påmindelsen {reminder_id} blev ikke fundet."
+    },
+    "empty_title": {
+      "message": "Titlen må ikke være tom."
+    },
+    "empty_list_name": {
+      "message": "Listens navn må ikke være tomt."
+    },
+    "invalid_color": {
+      "message": "Ugyldig farve {color}. Brug #RRGGBB eller et farvenavn."
+    },
+    "invalid_icon": {
+      "message": "Ugyldigt ikon {icon}. Brug fx mdi:cart."
+    },
+    "invalid_priority": {
+      "message": "Ugyldig prioritet {priority}."
+    },
+    "recurrence_needs_due": {
+      "message": "En gentagende påmindelse skal have en dato."
+    },
+    "invalid_recurrence": {
+      "message": "Ugyldig gentagelsesregel: {error}"
+    },
+    "own_parent": {
+      "message": "En påmindelse kan ikke være sin egen underopgave."
+    },
+    "nested_subtask": {
+      "message": "Underopgaver kan ikke have underopgaver."
+    },
+    "subtask_other_list": {
+      "message": "En underopgave skal ligge i samme liste som den overordnede påmindelse."
+    },
+    "parent_has_subtasks": {
+      "message": "En påmindelse med underopgaver kan ikke blive en underopgave."
+    },
+    "move_after_self": {
+      "message": "En påmindelse kan ikke placeres efter sig selv."
+    },
+    "not_a_sibling": {
+      "message": "{previous_id} er ikke på samme niveau i listen."
+    }
   }
 }

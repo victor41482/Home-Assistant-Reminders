@@ -1,0 +1,9 @@
+{
+  "services": {
+    "add": { "service": "mdi:plus-circle-outline" },
+    "complete": { "service": "mdi:check-circle-outline" },
+    "snooze": { "service": "mdi:alarm-snooze" },
+    "flag": { "service": "mdi:flag" },
+    "move": { "service": "mdi:folder-move-outline" }
+  }
+}

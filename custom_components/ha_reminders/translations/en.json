@@ -9,5 +9,188 @@
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration possible."
     }
+  },
+  "services": {
+    "add": {
+      "name": "Add reminder",
+      "description": "Adds a reminder to a list.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "What to be reminded about."
+        },
+        "list": {
+          "name": "List",
+          "description": "List name, list ID or to-do entity. Defaults to the first list."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Additional notes."
+        },
+        "due_date": {
+          "name": "Due date",
+          "description": "Due date (all day)."
+        },
+        "due_datetime": {
+          "name": "Due date and time",
+          "description": "Due date with a time of day."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Priority of the reminder."
+        },
+        "flagged": {
+          "name": "Flagged",
+          "description": "Mark the reminder with a flag."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Tags without #."
+        },
+        "url": {
+          "name": "URL",
+          "description": "A link attached to the reminder."
+        },
+        "recurrence": {
+          "name": "Repeat",
+          "description": "Repeat rule (RRULE), e.g. FREQ=WEEKLY;BYDAY=MO. Requires a due date."
+        },
+        "parent_id": {
+          "name": "Parent reminder",
+          "description": "ID of the reminder this is a subtask of."
+        }
+      }
+    },
+    "complete": {
+      "name": "Complete reminder",
+      "description": "Marks a reminder as completed. A repeating reminder gets its next occurrence.",
+      "fields": {
+        "reminder_id": {
+          "name": "Reminder ID",
+          "description": "ID of the reminder."
+        },
+        "completed": {
+          "name": "Completed",
+          "description": "Turn off to reopen the reminder."
+        }
+      }
+    },
+    "snooze": {
+      "name": "Snooze reminder",
+      "description": "Moves a reminder's due time to later.",
+      "fields": {
+        "reminder_id": {
+          "name": "Reminder ID",
+          "description": "ID of the reminder."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Snooze for this long from now (default 1 hour)."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Snooze until this date and time."
+        }
+      }
+    },
+    "flag": {
+      "name": "Flag reminder",
+      "description": "Sets or removes the flag on a reminder.",
+      "fields": {
+        "reminder_id": {
+          "name": "Reminder ID",
+          "description": "ID of the reminder."
+        },
+        "flagged": {
+          "name": "Flagged",
+          "description": "Turn off to remove the flag."
+        }
+      }
+    },
+    "move": {
+      "name": "Move reminder",
+      "description": "Moves a reminder to another position, list or parent.",
+      "fields": {
+        "reminder_id": {
+          "name": "Reminder ID",
+          "description": "ID of the reminder."
+        },
+        "list": {
+          "name": "List",
+          "description": "Target list: name, list ID or to-do entity."
+        },
+        "parent_id": {
+          "name": "Parent reminder",
+          "description": "Make it a subtask of this reminder. Leave empty to keep the current parent."
+        },
+        "previous_id": {
+          "name": "Place after",
+          "description": "ID of the reminder to place it after. Empty places it first."
+        }
+      }
+    }
+  },
+  "selector": {
+    "priority": {
+      "options": {
+        "none": "None",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "HA Reminders is not set up."
+    },
+    "no_lists": {
+      "message": "There are no lists to add the reminder to."
+    },
+    "list_not_found": {
+      "message": "List {list_id} was not found."
+    },
+    "reminder_not_found": {
+      "message": "Reminder {reminder_id} was not found."
+    },
+    "empty_title": {
+      "message": "The title must not be empty."
+    },
+    "empty_list_name": {
+      "message": "The list name must not be empty."
+    },
+    "invalid_color": {
+      "message": "Invalid color {color}. Use #RRGGBB or a color name."
+    },
+    "invalid_icon": {
+      "message": "Invalid icon {icon}. Use e.g. mdi:cart."
+    },
+    "invalid_priority": {
+      "message": "Invalid priority {priority}."
+    },
+    "recurrence_needs_due": {
+      "message": "A repeating reminder needs a due date."
+    },
+    "invalid_recurrence": {
+      "message": "Invalid repeat rule: {error}"
+    },
+    "own_parent": {
+      "message": "A reminder cannot be its own subtask."
+    },
+    "nested_subtask": {
+      "message": "Subtasks cannot have subtasks."
+    },
+    "subtask_other_list": {
+      "message": "A subtask must be in the same list as its parent."
+    },
+    "parent_has_subtasks": {
+      "message": "A reminder with subtasks cannot become a subtask."
+    },
+    "move_after_self": {
+      "message": "A reminder cannot be placed after itself."
+    },
+    "not_a_sibling": {
+      "message": "{previous_id} is not at the same level in the list."
+    }
   }
 }
