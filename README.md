@@ -8,8 +8,22 @@ gentagelser, markeringer, tags og et kort, der ligner appen.
 
 Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 
-> **Tidlig version:** Lister og påmindelser kan bruges som to-do-lister og via
-> tjenester, men kortet i Apple-stil er endnu ikke færdigt.
+<p>
+  <img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/home.png" width="240" alt="Forside med smarte lister og egne lister">
+  <img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/today.png" width="240" alt="I dag">
+  <img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/detail.png" width="240" alt="Detaljer">
+</p>
+<img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/wide-dark.png" width="740" alt="Bred visning i mørkt tema">
+
+**Funktioner**
+
+- Smarte lister: I dag, Planlagt, Alle, Markeret og Fuldført
+- Egne lister med farve, ikon og sektioner
+- Underopgaver, gentagelser, prioritet, markering, tags, noter og URL
+- Påmindelser på tidspunkt, tidlig påmindelse og ved ankomst til eller afgang fra en zone
+- Notifikationer på telefonen med knapperne Fuldfør og Udsæt
+- Stemmestyring på dansk: *„Mind mig om at ringe til mor i morgen kl 8“*
+- Hver liste er også en `todo`-entitet, der kan bruges i automationer
 
 ## Krav
 
