@@ -183,9 +183,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
             until = _localize(call.data[ATTR_UNTIL])
         else:
             until = dt_util.now() + call.data.get(ATTR_DURATION, DEFAULT_SNOOZE)
-        # Snoozing gives the reminder a time of day, even if it was all-day.
-        reminder = store.async_update_reminder(
-            call.data[ATTR_REMINDER_ID], due=until.replace(microsecond=0)
+        # The due date stays put, so a repeating series does not drift.
+        reminder = store.async_snooze(
+            call.data[ATTR_REMINDER_ID], until.replace(microsecond=0)
         )
         return {"reminder": reminder.to_dict()}
 

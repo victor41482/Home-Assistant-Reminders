@@ -111,17 +111,27 @@ async def test_snooze(
     )
 
     await _call(hass, "snooze", reminder_id=reminder.id)
-    assert store.get_reminder(reminder.id).due == datetime(
-        2027, 1, 4, 9, 0, 30, tzinfo=tz
-    )
+    snoozed = store.get_reminder(reminder.id)
+    # The due date stays; only the alert time moves.
+    assert snoozed.due == date(2027, 1, 4)
+    assert snoozed.snoozed_until == datetime(2027, 1, 4, 9, 0, 30, tzinfo=tz)
 
     await _call(hass, "snooze", reminder_id=reminder.id, duration={"minutes": 15})
-    assert store.get_reminder(reminder.id).due == datetime(
+    assert store.get_reminder(reminder.id).snoozed_until == datetime(
         2027, 1, 4, 8, 15, 30, tzinfo=tz
     )
 
     await _call(hass, "snooze", reminder_id=reminder.id, until="2027-01-05 07:00:00")
-    assert store.get_reminder(reminder.id).due == datetime(2027, 1, 5, 7, 0, tzinfo=tz)
+    assert store.get_reminder(reminder.id).snoozed_until == datetime(
+        2027, 1, 5, 7, 0, tzinfo=tz
+    )
+
+    # A reminder without a due date gets one.
+    undated = store.async_create_reminder(store.lists()[0].id, "Uden dato")
+    await _call(hass, "snooze", reminder_id=undated.id)
+    assert store.get_reminder(undated.id).due == datetime(
+        2027, 1, 4, 9, 0, 30, tzinfo=tz
+    )
 
     with pytest.raises(ServiceValidationError) as err:
         await _call(hass, "snooze", reminder_id="missing")

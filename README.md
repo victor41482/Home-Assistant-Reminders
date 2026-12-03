@@ -60,7 +60,7 @@ Underopgaver vises kun i kortet.
 | -------- | ----------- |
 | `ha_reminders.add` | Tilføj en påmindelse (titel, liste, dato, prioritet, flag, tags, gentagelse …) |
 | `ha_reminders.complete` | Fuldfør eller genåbn en påmindelse |
-| `ha_reminders.snooze` | Udsæt en påmindelse (standard 1 time) |
+| `ha_reminders.snooze` | Udsæt en påmindelse (standard 1 time). Datoen flyttes ikke, så gentagelser holder deres rytme |
 | `ha_reminders.flag` | Sæt eller fjern flag |
 | `ha_reminders.move` | Flyt til en anden placering, liste eller overordnet påmindelse |
 
@@ -76,6 +76,46 @@ data:
 
 Tjenesterne returnerer påmindelsen som svar, så du kan bruge dens `id` i
 efterfølgende trin.
+
+### Påmindelser og notifikationer
+
+Når en påmindelse forfalder, eller når nogen ankommer til eller forlader et
+sted, som påmindelsen er knyttet til, sender integrationen hændelsen
+`ha_reminders_reminder_due`. Påmindelser uden klokkeslæt giver besked kl. 9:00
+(kan ændres). Hver påmindelse giver besked én gang; ændrer du tidspunktet
+eller udsætter den, giver den besked igen. Påmindelser, der forfaldt, mens
+Home Assistant var slukket, giver besked ved opstart.
+
+Under **Indstillinger → Enheder og tjenester → HA Reminders → Konfigurer**
+kan du vælge:
+
+- **Mobilapps**, der skal have en notifikation med knapperne **Fuldfør** og
+  **Udsæt**
+- **Tidspunkt** for påmindelser uden klokkeslæt
+- **Hvor længe** Udsæt udskyder (standard 60 minutter)
+
+Hændelsens data er påmindelsen (samme felter som tjenesternes svar) plus:
+
+| Felt | Indhold |
+| ---- | ------- |
+| `list_name` | Listens navn |
+| `trigger` | `time` eller `location` |
+| `zone`, `person`, `location_event` | Kun ved `location`: zonen, personen og `enter`/`leave` |
+
+Eksempel på en automation, der læser påmindelsen op:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: ha_reminders_reminder_due
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.home_assistant_cloud
+    data:
+      media_player_entity_id: media_player.kokken
+      message: "Husk: {{ trigger.event.data.title }}"
+```
 
 ### Kortet
 

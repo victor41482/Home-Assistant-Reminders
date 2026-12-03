@@ -7,7 +7,7 @@ model serializes to a JSON-compatible dict for ``helpers.storage.Store``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time, tzinfo
 from enum import StrEnum
 from typing import Any, Self
 
@@ -158,6 +158,12 @@ class Reminder:
     location_trigger: LocationTrigger | None = None
     completed: bool = False
     completed_at: datetime | None = None
+    # Alert state (schema 1.2). ``snoozed_until`` overrides the alert time
+    # without moving ``due`` (which anchors a recurring series). ``alerted``
+    # holds the alert key that was last notified, see ``alert_key``.
+    snoozed_until: datetime | None = None
+    alerted: str | None = None
+    location_alerted: bool = False
     order: int = 0
     created: datetime = field(default_factory=dt_util.utcnow)
     updated: datetime = field(default_factory=dt_util.utcnow)
@@ -187,6 +193,9 @@ class Reminder:
             ),
             "completed": self.completed,
             "completed_at": _dt_to_str(self.completed_at),
+            "snoozed_until": _dt_to_str(self.snoozed_until),
+            "alerted": self.alerted,
+            "location_alerted": self.location_alerted,
             "order": self.order,
             "created": _dt_to_str(self.created),
             "updated": _dt_to_str(self.updated),
@@ -212,6 +221,9 @@ class Reminder:
             location_trigger=LocationTrigger.from_dict(trigger) if trigger else None,
             completed=bool(data.get("completed", False)),
             completed_at=_dt_from_str(data.get("completed_at")),
+            snoozed_until=_dt_from_str(data.get("snoozed_until")),
+            alerted=data.get("alerted"),
+            location_alerted=bool(data.get("location_alerted", False)),
             order=int(data.get("order", 0)),
             created=created,
             updated=_dt_from_str(data.get("updated")) or created,
@@ -234,3 +246,47 @@ LIST_COLORS: dict[str, str] = {
 }
 DEFAULT_COLOR = LIST_COLORS["blue"]
 DEFAULT_ICON = "mdi:format-list-bulleted"
+
+
+DEFAULT_ALL_DAY_TIME = time(9, 0)
+
+
+def alert_key(reminder: Reminder) -> str | None:
+    """Identify the alert a reminder is waiting for.
+
+    The key changes when the due value or the snooze changes, which re-arms
+    the alert. It does not depend on the all-day alert time setting, so
+    changing that setting never re-sends alerts.
+    """
+    if reminder.due is None:
+        return None
+    key = due_to_str(reminder.due) or ""
+    if reminder.snoozed_until is not None:
+        key += f"|{reminder.snoozed_until.isoformat()}"
+    return key
+
+
+def alert_time(
+    reminder: Reminder,
+    all_day_time: time = DEFAULT_ALL_DAY_TIME,
+    tz: tzinfo | None = None,
+) -> datetime | None:
+    """Return when a reminder should alert, or None if it has no due value."""
+    if reminder.snoozed_until is not None:
+        return reminder.snoozed_until
+    due = reminder.due
+    if due is None:
+        return None
+    if isinstance(due, datetime):
+        return due
+    return datetime.combine(
+        due, all_day_time, tzinfo=tz or dt_util.get_default_time_zone()
+    )
+
+
+def needs_alert(reminder: Reminder) -> bool:
+    """Return True if a time alert is pending (regardless of when)."""
+    if reminder.completed:
+        return False
+    key = alert_key(reminder)
+    return key is not None and key != reminder.alerted

@@ -191,6 +191,31 @@
     },
     "not_a_sibling": {
       "message": "{previous_id} er ikke på samme niveau i listen."
+    },
+    "naive_datetime": {
+      "message": "Udsæt-tidspunktet skal have en tidszone."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Påmindelser",
+        "description": "Vælg, hvordan påmindelser giver besked, når de forfalder, eller når nogen ankommer til eller forlader et sted.",
+        "data": {
+          "notify_services": "Giv besked på mobilapps",
+          "all_day_time": "Tidspunkt for påmindelser uden klokkeslæt",
+          "snooze_minutes": "Udsæt i"
+        },
+        "data_description": {
+          "notify_services": "Notifikationerne har knapperne Fuldfør og Udsæt. Hændelsen ha_reminders_reminder_due sendes altid.",
+          "all_day_time": "Påmindelser uden klokkeslæt giver besked på dette tidspunkt.",
+          "snooze_minutes": "Hvor længe knappen Udsæt udskyder en påmindelse."
+        }
+      }
+    }
+  },
+  "common": {
+    "action_complete": "Fuldfør",
+    "action_snooze": "Udsæt"
   }
 }
