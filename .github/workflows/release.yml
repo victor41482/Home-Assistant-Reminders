@@ -3,6 +3,14 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  # Manual release from the Actions tab: creates the tag on the selected
+  # branch's latest commit and publishes the release.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v, e.g. 0.0.1 or 0.1.0-beta.1"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -14,14 +22,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Derive version from tag
+      - name: Derive version from tag or input
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          tag="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="v${INPUT_VERSION#v}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
           if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "Tag $tag is not vX.Y.Z" >&2
             exit 1
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           if [[ "$tag" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -66,7 +81,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          flags=(--generate-notes --verify-tag --title "$GITHUB_REF_NAME")
+          flags=(--generate-notes --title "$TAG")
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            # The release creates the tag on the commit this run was built from.
+            flags+=(--target "$GITHUB_SHA")
+          else
+            flags+=(--verify-tag)
+          fi
           if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" ha_reminders.zip "${flags[@]}"
+          gh release create "$TAG" ha_reminders.zip "${flags[@]}"

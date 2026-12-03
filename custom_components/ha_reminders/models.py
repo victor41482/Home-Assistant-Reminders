@@ -1,0 +1,236 @@
+"""Data model for HA Reminders.
+
+All model objects are immutable; the store replaces them on change. Each
+model serializes to a JSON-compatible dict for ``helpers.storage.Store``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any, Self
+
+from homeassistant.util import dt as dt_util
+
+
+class Priority(StrEnum):
+    """Reminder priority, matching Apple Reminders."""
+
+    NONE = "none"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class LocationEvent(StrEnum):
+    """When a location trigger fires."""
+
+    ENTER = "enter"
+    LEAVE = "leave"
+
+
+type Due = date | datetime
+
+
+def due_to_str(due: Due | None) -> str | None:
+    """Serialize a due value: ``YYYY-MM-DD`` for all-day, ISO 8601 otherwise."""
+    if due is None:
+        return None
+    return due.isoformat()
+
+
+def due_from_str(value: str | None) -> Due | None:
+    """Parse a due value written by :func:`due_to_str`.
+
+    A plain date means an all-day reminder. A datetime without a timezone is
+    interpreted in Home Assistant's configured time zone.
+    """
+    if not value:
+        return None
+    if "T" not in value and " " not in value:
+        return date.fromisoformat(value)
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        raise ValueError(f"Invalid due value: {value!r}")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return parsed
+
+
+def is_all_day(due: Due | None) -> bool:
+    """Return True if ``due`` is a date without a time of day."""
+    return due is not None and not isinstance(due, datetime)
+
+
+def _dt_from_str(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        raise ValueError(f"Invalid datetime: {value!r}")
+    return parsed
+
+
+def _dt_to_str(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LocationTrigger:
+    """Remind when a person enters or leaves a zone."""
+
+    zone: str
+    event: LocationEvent = LocationEvent.ENTER
+    # None means any tracked person.
+    person: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {"zone": self.zone, "event": self.event.value, "person": self.person}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        return cls(
+            zone=data["zone"],
+            event=LocationEvent(data.get("event", LocationEvent.ENTER)),
+            person=data.get("person"),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReminderList:
+    """A user-defined list of reminders."""
+
+    id: str
+    name: str
+    color: str
+    icon: str
+    order: int
+    created: datetime
+    updated: datetime
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "color": self.color,
+            "icon": self.icon,
+            "order": self.order,
+            "created": _dt_to_str(self.created),
+            "updated": _dt_to_str(self.updated),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        created = _dt_from_str(data.get("created")) or dt_util.utcnow()
+        return cls(
+            id=data["id"],
+            name=data["name"],
+            color=data.get("color", DEFAULT_COLOR),
+            icon=data.get("icon", DEFAULT_ICON),
+            order=int(data.get("order", 0)),
+            created=created,
+            updated=_dt_from_str(data.get("updated")) or created,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Reminder:
+    """A single reminder (or a subtask when ``parent_id`` is set)."""
+
+    id: str
+    list_id: str
+    title: str
+    notes: str = ""
+    due: Due | None = None
+    priority: Priority = Priority.NONE
+    flagged: bool = False
+    tags: tuple[str, ...] = ()
+    url: str | None = None
+    parent_id: str | None = None
+    # RFC 5545 RRULE without DTSTART, e.g. "FREQ=WEEKLY;BYDAY=MO". The due
+    # value is the start of the series.
+    recurrence: str | None = None
+    location_trigger: LocationTrigger | None = None
+    completed: bool = False
+    completed_at: datetime | None = None
+    order: int = 0
+    created: datetime = field(default_factory=dt_util.utcnow)
+    updated: datetime = field(default_factory=dt_util.utcnow)
+
+    @property
+    def all_day(self) -> bool:
+        """Return True if the reminder is due on a date without a time."""
+        return is_all_day(self.due)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {
+            "id": self.id,
+            "list_id": self.list_id,
+            "title": self.title,
+            "notes": self.notes,
+            "due": due_to_str(self.due),
+            "all_day": self.all_day,
+            "priority": self.priority.value,
+            "flagged": self.flagged,
+            "tags": list(self.tags),
+            "url": self.url,
+            "parent_id": self.parent_id,
+            "recurrence": self.recurrence,
+            "location_trigger": (
+                self.location_trigger.to_dict() if self.location_trigger else None
+            ),
+            "completed": self.completed,
+            "completed_at": _dt_to_str(self.completed_at),
+            "order": self.order,
+            "created": _dt_to_str(self.created),
+            "updated": _dt_to_str(self.updated),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict. ``all_day`` is derived from ``due``."""
+        created = _dt_from_str(data.get("created")) or dt_util.utcnow()
+        trigger = data.get("location_trigger")
+        return cls(
+            id=data["id"],
+            list_id=data["list_id"],
+            title=data["title"],
+            notes=data.get("notes") or "",
+            due=due_from_str(data.get("due")),
+            priority=Priority(data.get("priority") or Priority.NONE),
+            flagged=bool(data.get("flagged", False)),
+            tags=tuple(data.get("tags") or ()),
+            url=data.get("url"),
+            parent_id=data.get("parent_id"),
+            recurrence=data.get("recurrence"),
+            location_trigger=LocationTrigger.from_dict(trigger) if trigger else None,
+            completed=bool(data.get("completed", False)),
+            completed_at=_dt_from_str(data.get("completed_at")),
+            order=int(data.get("order", 0)),
+            created=created,
+            updated=_dt_from_str(data.get("updated")) or created,
+        )
+
+
+# Apple Reminders list colors.
+LIST_COLORS: dict[str, str] = {
+    "red": "#FF3B30",
+    "orange": "#FF9500",
+    "yellow": "#FFCC00",
+    "green": "#34C759",
+    "cyan": "#5AC8FA",
+    "blue": "#007AFF",
+    "indigo": "#5856D6",
+    "pink": "#FF2D55",
+    "purple": "#AF52DE",
+    "brown": "#A2845E",
+    "gray": "#8E8E93",
+}
+DEFAULT_COLOR = LIST_COLORS["blue"]
+DEFAULT_ICON = "mdi:format-list-bulleted"

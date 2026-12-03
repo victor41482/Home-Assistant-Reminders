@@ -10,7 +10,7 @@ ligner appen.
 
 Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 
-> **Status:** Under udvikling. Struktur, CI og release er på plads; datamodel,
+> **Status:** Under udvikling. Datamodel og lokal lagring er på plads;
 > entiteter, kortets brugerflade, notifikationer og Assist kommer i de næste faser (se
 > [Køreplan](#køreplan)).
 
@@ -59,12 +59,14 @@ type: custom:ha-reminders-card
 | Fase | Indhold | Status |
 | ---- | ------- | ------ |
 | 0 | Struktur, HACS, CI og release-workflow | ✅ |
-| 1 | Datamodel, lagring med migrering, config flow, tests | ⏳ |
+| 1 | Datamodel, lagring med migrering, config flow, tests | ✅ |
 | 2 | `todo`-entitet pr. liste, WebSocket-API med live-opdatering, services | ⏳ |
 | 3 | Planlægger: forfaldstidspunkter, gentagelser, notifikationer med *Fuldfør/Udsæt*, zone-triggere | ⏳ |
 | 4 | Kort i Apple-stil: smarte lister, detaljeark, søgning, træk og swipe, lyst/mørkt tema, sidepanel | ⏳ |
 | 5 | Assist: danske sætninger ("mind mig om X i morgen kl 8") | ⏳ |
 | 6 | Første release v0.1.0 | ⏳ |
+
+Detaljer om de kommende faser står i [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Udvikling
 
@@ -100,13 +102,15 @@ npm run watch   # genbygger ved ændringer
 
 ### Release
 
-Opret og push et tag `vX.Y.Z`. Release-workflowet bygger kortet, skriver
-versionen ind i `manifest.json`, pakker `ha_reminders.zip` og opretter en
-GitHub-release, som HACS installerer fra.
+Gå til **Actions → Release → Run workflow**, vælg branch (normalt `main`), og
+skriv versionen (fx `0.1.0`). Du kan også pushe et tag:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+Workflowet bygger kortet, skriver versionen ind i `manifest.json`, pakker
+`ha_reminders.zip` og opretter en GitHub-release, som HACS installerer fra.
 
 ## Licens
 
