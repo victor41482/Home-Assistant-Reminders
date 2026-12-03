@@ -160,7 +160,7 @@ async def test_orphan_reminders_are_dropped_on_load(
     reminder = store.get_reminder("r1")
     assert reminder.priority is Priority.NONE
     assert reminder.tags == ()
-    assert store.get_list("l1").color == "#007AFF"
+    assert store.get_list("l1").color == "#0088FF"
 
 
 async def test_older_minor_version_is_migrated(

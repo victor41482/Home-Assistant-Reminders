@@ -1,0 +1,198 @@
+/**
+ * Dev harness: renders the card with an in-memory mock of the ha_reminders
+ * WebSocket API. Build with `npm run harness`, open dev/index.html.
+ * Query parameters: ?dark=1&lang=en&start=today&width=390
+ */
+import * as mdi from "@mdi/js";
+
+import type { Reminder, ReminderList, Snapshot } from "../src/data/model";
+import "../src/ha-reminders-card";
+
+const params = new URLSearchParams(location.search);
+const TZ = "Europe/Copenhagen";
+
+// Minimal stand-ins for Home Assistant's own elements.
+customElements.define(
+  "ha-card",
+  class extends HTMLElement {
+    connectedCallback() {
+      this.style.display = "block";
+    }
+  },
+);
+customElements.define(
+  "ha-icon",
+  class extends HTMLElement {
+    set icon(name: string) {
+      const key = "mdi" + name.replace("mdi:", "").replace(/(^|-)(\w)/g, (_, __, c: string) => c.toUpperCase());
+      const path = (mdi as Record<string, string>)[key] ?? mdi.mdiHelp;
+      const size = "var(--mdc-icon-size, 24px)";
+      this.innerHTML = `<svg viewBox="0 0 24 24" style="width:${size};height:${size};fill:currentColor;display:block"><path d="${path}"/></svg>`;
+    }
+  },
+);
+
+const iso = (date: Date) => date.toISOString().replace(/\.\d+Z$/, "+00:00");
+const now = new Date();
+const day = (offset: number) => {
+  const d = new Date(now.getTime() + offset * 86_400_000);
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(d);
+};
+const at = (offset: number, time: string) => {
+  // Naive local time in Copenhagen; good enough for a preview.
+  const d = new Date(`${day(offset)}T${time}:00+01:00`);
+  return iso(d);
+};
+
+let seq = 0;
+const lists: ReminderList[] = [
+  ["Påmindelser", "#0088FF", "mdi:format-list-bulleted"],
+  ["Indkøb", "#FF8D28", "mdi:cart"],
+  ["Familie", "#34C759", "mdi:home"],
+  ["Arbejde", "#CB30E0", "mdi:briefcase"],
+].map(([name, color, icon], order) => ({
+  id: `l${order}`,
+  name,
+  color,
+  icon,
+  order,
+  created: iso(now),
+  updated: iso(now),
+}));
+
+function r(listId: string, title: string, extra: Partial<Reminder> = {}): Reminder {
+  seq += 1;
+  const due = extra.due ?? null;
+  return {
+    id: `r${seq}`,
+    list_id: listId,
+    title,
+    notes: "",
+    due,
+    all_day: due !== null && !due.includes("T"),
+    priority: "none",
+    flagged: false,
+    tags: [],
+    url: null,
+    parent_id: null,
+    recurrence: null,
+    location_trigger: null,
+    completed: false,
+    completed_at: null,
+    snoozed_until: null,
+    order: seq,
+    created: iso(now),
+    updated: iso(now),
+    ...extra,
+  };
+}
+
+const reminders: Reminder[] = [
+  r("l0", "Ring til tandlægen", { due: at(-1, "10:00"), priority: "high" }),
+  r("l0", "Betal regning for el", { due: day(0), flagged: true, notes: "Forfalder i dag" }),
+  r("l0", "Tag medicin", { due: at(0, "08:00"), recurrence: "FREQ=DAILY" }),
+  r("l0", "Hent pakke", { due: at(0, "16:30"), location_trigger: { zone: "zone.home", event: "leave", person: null } }),
+  r("l0", "Book bord til fredag", { due: at(1, "18:00"), tags: ["weekend"] }),
+  r("l1", "Mælk"),
+  r("l1", "Rugbrød", { priority: "low" }),
+  r("l1", "Æg", { completed: true, completed_at: iso(now) }),
+  r("l1", "Kaffe"),
+  r("l2", "Fødselsdagsgave til mormor", { due: day(4), flagged: true, url: "https://example.com/gave" }),
+  r("l3", "Forbered præsentation", { due: day(2), priority: "medium", tags: ["projekt", "q1"] }),
+];
+const parent = reminders.find((x) => x.title === "Forbered præsentation")!;
+reminders.push(r("l3", "Lav slides", { parent_id: parent.id }));
+reminders.push(r("l3", "Send til teamet", { parent_id: parent.id }));
+
+const listeners = new Set<(s: Snapshot) => void>();
+const emit = () => listeners.forEach((cb) => cb(structuredClone({ lists, reminders })));
+const find = (id: string) => reminders.find((x) => x.id === id)!;
+
+function normalizeDue(due: string | null | undefined): Partial<Reminder> {
+  if (due === undefined) return {};
+  if (due === null) return { due: null, all_day: false };
+  if (!due.includes("T")) return { due, all_day: true };
+  return { due: iso(new Date(`${due}+01:00`)), all_day: false };
+}
+
+const api: Record<string, (msg: any) => unknown> = {
+  "reminder/create": (msg) => {
+    const { type, id, list_id, previous_id, due, ...rest } = msg;
+    const item = r(list_id, rest.title, { ...rest, ...normalizeDue(due) });
+    reminders.push(item);
+    return item;
+  },
+  "reminder/update": ({ reminder_id, type, id, due, ...rest }) => {
+    Object.assign(find(reminder_id), rest, normalizeDue(due));
+    return find(reminder_id);
+  },
+  "reminder/complete": ({ reminder_id, completed = true }) => {
+    const item = find(reminder_id);
+    item.completed = completed;
+    item.completed_at = completed ? iso(new Date()) : null;
+    return { reminder: item, next: null };
+  },
+  "reminder/delete": ({ reminder_id }) => {
+    const i = reminders.findIndex((x) => x.id === reminder_id);
+    reminders.splice(i, 1);
+    return null;
+  },
+  "reminder/move": ({ reminder_id, list_id }) => {
+    if (list_id) find(reminder_id).list_id = list_id;
+    return find(reminder_id);
+  },
+  "list/create": ({ name, color, icon }) => {
+    const item = { id: `l${++seq}`, name, color, icon, order: lists.length, created: iso(now), updated: iso(now) };
+    lists.push(item);
+    return item;
+  },
+  "list/update": ({ list_id, type, id, ...rest }) => Object.assign(lists.find((l) => l.id === list_id)!, rest),
+  "list/delete": ({ list_id }) => {
+    lists.splice(lists.findIndex((l) => l.id === list_id), 1);
+    return null;
+  },
+};
+
+const states = Object.fromEntries(
+  [
+    ["zone.home", "Hjem"],
+    ["zone.work", "Arbejde"],
+    ["person.anna", "Anna"],
+    ["person.bo", "Bo"],
+  ].map(([entity_id, name]) => [entity_id, { entity_id, state: "0", attributes: { friendly_name: name } }]),
+);
+
+const lang = params.get("lang") ?? "da";
+const hass = {
+  language: lang,
+  locale: { language: lang },
+  themes: { darkMode: params.get("dark") === "1" },
+  config: { time_zone: TZ },
+  states,
+  connection: {
+    async subscribeMessage(cb: (s: Snapshot) => void) {
+      listeners.add(cb);
+      setTimeout(emit);
+      return async () => void listeners.delete(cb);
+    },
+  },
+  async callWS(msg: { type: string }) {
+    const result = api[msg.type.replace("ha_reminders/", "")](msg);
+    setTimeout(emit);
+    return structuredClone(result);
+  },
+};
+
+const card = document.createElement("ha-reminders-card") as any;
+card.setConfig({
+  type: "custom:ha-reminders-card",
+  ...(params.get("start") ? { start: params.get("start") } : {}),
+  ...(params.get("layout") ? { layout: params.get("layout") } : {}),
+});
+card.hass = hass;
+const host = document.getElementById("host")!;
+host.style.width = `${params.get("width") ?? 390}px`;
+host.style.height = `${params.get("height") ?? 760}px`;
+document.body.style.background = params.get("dark") === "1" ? "#111" : "#ddd";
+host.appendChild(card);
+(window as any).card = card;

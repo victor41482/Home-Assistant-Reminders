@@ -19,3 +19,4 @@ custom_components/ha_reminders/frontend/
 .vscode/
 .idea/
 .DS_Store
+frontend/dev/harness.js

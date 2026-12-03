@@ -123,7 +123,31 @@ actions:
 
 ```yaml
 type: custom:ha-reminders-card
+start: today        # valgfri: today, scheduled, all, flagged, completed eller et listenavn
+layout: auto        # valgfri: auto (to kolonner når kortet er bredt), single, split
+hide_lists: false   # valgfri: vis kun startlisten, uden oversigten
 ```
+
+Kortet ligner Påmindelser-appen på iPhone og iPad:
+
+- **Smarte lister** øverst: I dag, Planlagt, Alle, Markeret og Fuldført, med
+  antal. I dag og Planlagt grupperer efter tidspunkt og dag.
+- **Mine lister** med farve og ikon. *Tilføj liste* vælger navn, farve og ikon.
+- **Tilføj hurtigt**: tryk *Ny påmindelse* eller på en tom plads i listen,
+  skriv og tryk Enter for at fortsætte med den næste.
+- **Fuldfør** ved at trykke på cirklen. Påmindelsen bliver stående et øjeblik,
+  så du kan fortryde.
+- **Detaljer** (ⓘ): noter, URL, dato og tid med kalender, gentagelse, sted
+  (ankomst til eller afgang fra en zone), tags, markering, prioritet, liste og
+  underopgaver.
+- **Swipe til venstre** på en påmindelse for *Markér* og *Slet*. **Hold
+  fingeren** på en påmindelse i en liste og træk for at flytte den.
+- **Søg** i titler, noter og tags.
+- Følger Home Assistants lyse og mørke tema. Store trykflader, så det fungerer
+  på en vægskærm i køkkenet.
+
+Kortet bruger Material Design-ikoner og systemets skrifttype, ikke Apples egne
+ikoner eller skrifter.
 
 ## Licens
 

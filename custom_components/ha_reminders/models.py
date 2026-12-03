@@ -232,16 +232,18 @@ class Reminder:
 
 # Apple Reminders list colors.
 LIST_COLORS: dict[str, str] = {
-    "red": "#FF3B30",
-    "orange": "#FF9500",
+    "red": "#FF383C",
+    "orange": "#FF8D28",
     "yellow": "#FFCC00",
     "green": "#34C759",
-    "cyan": "#5AC8FA",
-    "blue": "#007AFF",
-    "indigo": "#5856D6",
+    "mint": "#00C8B3",
+    "teal": "#00C3D0",
+    "cyan": "#00C0E8",
+    "blue": "#0088FF",
+    "indigo": "#6155F5",
+    "purple": "#CB30E0",
     "pink": "#FF2D55",
-    "purple": "#AF52DE",
-    "brown": "#A2845E",
+    "brown": "#AC7F5E",
     "gray": "#8E8E93",
 }
 DEFAULT_COLOR = LIST_COLORS["blue"]
