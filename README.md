@@ -8,8 +8,8 @@ gentagelser, markeringer, tags og et kort, der ligner appen.
 
 Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 
-> **Tidlig version:** Integrationen gemmer lister og påmindelser lokalt, men
-> brugerfladen er endnu ikke færdig.
+> **Tidlig version:** Lister og påmindelser kan bruges som to-do-lister og via
+> tjenester, men kortet i Apple-stil er endnu ikke færdigt.
 
 ## Krav
 
@@ -45,7 +45,39 @@ Home Assistant. Hvis kortet ser forældet ud bagefter, så genindlæs siden
 2. Pak den ud i `config/custom_components/ha_reminders/`.
 3. Genstart Home Assistant og tilføj integrationen som ovenfor.
 
-## Brug af kortet
+## Brug
+
+### To-do-lister
+
+Hver liste bliver en `todo`-entitet (fx `todo.pamindelser` og `todo.indkob`).
+Du kan se og redigere dem under **To-do-lister** i sidepanelet, bruge dem i
+automationer og stemmestyring, og tilstanden er antallet af åbne påmindelser.
+Underopgaver vises kun i kortet.
+
+### Tjenester
+
+| Tjeneste | Beskrivelse |
+| -------- | ----------- |
+| `ha_reminders.add` | Tilføj en påmindelse (titel, liste, dato, prioritet, flag, tags, gentagelse …) |
+| `ha_reminders.complete` | Fuldfør eller genåbn en påmindelse |
+| `ha_reminders.snooze` | Udsæt en påmindelse (standard 1 time) |
+| `ha_reminders.flag` | Sæt eller fjern flag |
+| `ha_reminders.move` | Flyt til en anden placering, liste eller overordnet påmindelse |
+
+Listen kan angives med navn, liste-ID eller entitet. Eksempel:
+
+```yaml
+action: ha_reminders.add
+data:
+  title: Køb mælk
+  list: Indkøb
+  due_datetime: "2027-01-05 17:00:00"
+```
+
+Tjenesterne returnerer påmindelsen som svar, så du kan bruge dens `id` i
+efterfølgende trin.
+
+### Kortet
 
 ```yaml
 type: custom:ha-reminders-card

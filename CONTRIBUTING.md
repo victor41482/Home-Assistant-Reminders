@@ -62,3 +62,26 @@ Workflowet bygger kortet, skriver versionen ind i `manifest.json`, pakker
   den, med friske kopier af underopgaverne. Gentagelsen flyttes til den nye
   påmindelse. `COUNT` tælles ned, `UNTIL` respekteres, og tider følger lokal
   vægur-tid hen over sommertid.
+
+## WebSocket-API
+
+Bruges af kortet. Alle kommandoer har præfikset `ha_reminders/`. Fejl har
+`translation_key`/`translation_domain`, så de kan vises på brugerens sprog.
+
+| Kommando | Felter |
+| -------- | ------ |
+| `data` | – (returnerer `lists` og `reminders`) |
+| `subscribe` | – (sender alle data nu og efter hver ændring) |
+| `list/create` | `name`, `color?`, `icon?` |
+| `list/update` | `list_id`, `name?`, `color?`, `icon?` |
+| `list/delete` | `list_id` |
+| `list/move` | `list_id`, `previous_id?` |
+| `reminder/create` | `list_id`, `title`, `parent_id?`, `previous_id?` + felter |
+| `reminder/update` | `reminder_id` + felter (`null` rydder et felt) |
+| `reminder/delete` | `reminder_id` |
+| `reminder/move` | `reminder_id`, `list_id?`, `parent_id?`, `previous_id?` |
+| `reminder/complete` | `reminder_id`, `completed?` (returnerer `reminder` og `next`) |
+
+Felter: `title`, `notes`, `due` (`YYYY-MM-DD` eller ISO-datetime), `priority`,
+`flagged`, `tags`, `url`, `recurrence`, `location_trigger`
+(`{zone, event, person}`).

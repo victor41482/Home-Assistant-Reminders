@@ -1,0 +1,378 @@
+"""WebSocket API used by the card.
+
+All commands are prefixed ``ha_reminders/``. ``ha_reminders/subscribe``
+sends the full data set once and again after every change, which keeps the
+card simple and is cheap at the size of a personal reminder collection.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import wraps
+from typing import Any, Final
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+import probatio
+
+from .errors import ReminderError
+from .models import LocationEvent, LocationTrigger, Priority, due_from_str
+from .services import get_store
+from .store import ReminderStore
+
+PREFIX: Final = "ha_reminders"
+
+
+def _due(value: Any) -> Any:
+    """Validate a due value: ISO date, ISO datetime or None."""
+    if value is None:
+        return None
+    try:
+        return due_from_str(cv.string(value))
+    except ValueError as err:
+        raise probatio.Invalid(f"Invalid due value: {value}") from err
+
+
+def _location_trigger(value: Any) -> LocationTrigger | None:
+    if value is None:
+        return None
+    data = probatio.Schema(
+        {
+            probatio.Required("zone"): cv.entity_id,
+            probatio.Optional("event", default=LocationEvent.ENTER.value): probatio.In(
+                [event.value for event in LocationEvent]
+            ),
+            probatio.Optional("person"): probatio.Any(None, cv.entity_id),
+        }
+    )(value)
+    return LocationTrigger.from_dict(data)
+
+
+_OPTIONAL_ID = probatio.Any(None, cv.string)
+
+# Reminder fields that can be set on create and update. On update, a key that
+# is present with value None clears the field.
+_REMINDER_FIELDS: dict[Any, Any] = {
+    probatio.Optional("notes"): probatio.Any(None, str),
+    probatio.Optional("due"): _due,
+    probatio.Optional("priority"): probatio.In([p.value for p in Priority]),
+    probatio.Optional("flagged"): bool,
+    probatio.Optional("tags"): [cv.string],
+    probatio.Optional("url"): probatio.Any(None, str),
+    probatio.Optional("recurrence"): probatio.Any(None, cv.string),
+    probatio.Optional("location_trigger"): _location_trigger,
+}
+
+
+@callback
+def async_setup_websocket_api(hass: HomeAssistant) -> None:
+    """Register WebSocket commands."""
+    for command in (
+        ws_data,
+        ws_subscribe,
+        ws_list_create,
+        ws_list_update,
+        ws_list_delete,
+        ws_list_move,
+        ws_reminder_create,
+        ws_reminder_update,
+        ws_reminder_delete,
+        ws_reminder_move,
+        ws_reminder_complete,
+    ):
+        websocket_api.async_register_command(hass, command)
+
+
+def snapshot(store: ReminderStore) -> dict[str, Any]:
+    """Return all lists and reminders as JSON-compatible data."""
+    return {
+        "lists": [item.to_dict() for item in store.lists()],
+        "reminders": [item.to_dict() for item in store.reminders()],
+    }
+
+
+type _Handler = Callable[
+    [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], ReminderStore],
+    Any,
+]
+
+
+def _with_store(
+    func: _Handler,
+) -> Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any]], None]:
+    """Pass the store to the handler and turn our errors into WS errors."""
+
+    @wraps(func)
+    @callback
+    def wrapper(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        try:
+            store = get_store(hass)
+            result = func(hass, connection, msg, store)
+        except ReminderError as err:
+            connection.send_error(
+                msg["id"],
+                err.translation_key or "error",
+                str(err),
+                translation_key=err.translation_key,
+                translation_domain=err.translation_domain,
+                translation_placeholders=err.translation_placeholders,
+            )
+            return
+        except HomeAssistantError as err:
+            connection.send_error(msg["id"], "not_loaded", str(err))
+            return
+        if result is not _NO_RESULT:
+            connection.send_result(msg["id"], result)
+
+    return wrapper
+
+
+_NO_RESULT: Final = object()
+
+
+# ---------------------------------------------------------------------------
+# Read
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command({probatio.Required("type"): f"{PREFIX}/data"})
+@_with_store
+def ws_data(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Return all lists and reminders."""
+    return snapshot(store)
+
+
+@websocket_api.websocket_command({probatio.Required("type"): f"{PREFIX}/subscribe"})
+@_with_store
+def ws_subscribe(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> object:
+    """Send all data now and after every change."""
+    msg_id = msg["id"]
+
+    @callback
+    def _send() -> None:
+        connection.send_message(websocket_api.event_message(msg_id, snapshot(store)))
+
+    connection.subscriptions[msg_id] = store.async_add_listener(_send)
+    connection.send_result(msg_id)
+    _send()
+    return _NO_RESULT
+
+
+# ---------------------------------------------------------------------------
+# Lists
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/list/create",
+        probatio.Required("name"): cv.string,
+        probatio.Optional("color"): cv.string,
+        probatio.Optional("icon"): cv.icon,
+    }
+)
+@_with_store
+def ws_list_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Create a list."""
+    kwargs = {key: msg[key] for key in ("color", "icon") if key in msg}
+    return store.async_create_list(msg["name"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/list/update",
+        probatio.Required("list_id"): cv.string,
+        probatio.Optional("name"): cv.string,
+        probatio.Optional("color"): cv.string,
+        probatio.Optional("icon"): cv.icon,
+    }
+)
+@_with_store
+def ws_list_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Rename or restyle a list."""
+    kwargs = {key: msg[key] for key in ("name", "color", "icon") if key in msg}
+    return store.async_update_list(msg["list_id"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/list/delete",
+        probatio.Required("list_id"): cv.string,
+    }
+)
+@_with_store
+def ws_list_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Delete a list and its reminders."""
+    store.async_delete_list(msg["list_id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/list/move",
+        probatio.Required("list_id"): cv.string,
+        probatio.Optional("previous_id"): _OPTIONAL_ID,
+    }
+)
+@_with_store
+def ws_list_move(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Move a list after ``previous_id`` (None = first)."""
+    store.async_move_list(msg["list_id"], msg.get("previous_id"))
+
+
+# ---------------------------------------------------------------------------
+# Reminders
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/reminder/create",
+        probatio.Required("list_id"): cv.string,
+        probatio.Required("title"): cv.string,
+        probatio.Optional("parent_id"): _OPTIONAL_ID,
+        probatio.Optional("previous_id"): _OPTIONAL_ID,
+        **_REMINDER_FIELDS,
+    }
+)
+@_with_store
+def ws_reminder_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Create a reminder (at the bottom unless ``previous_id`` is given)."""
+    kwargs = {
+        key: value
+        for key, value in msg.items()
+        if key not in ("id", "type", "list_id", "title") and value is not None
+    }
+    if "previous_id" in msg:
+        kwargs["previous_id"] = msg["previous_id"]
+    return store.async_create_reminder(msg["list_id"], msg["title"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/reminder/update",
+        probatio.Required("reminder_id"): cv.string,
+        probatio.Optional("title"): cv.string,
+        **_REMINDER_FIELDS,
+    }
+)
+@_with_store
+def ws_reminder_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Update the given fields; a field set to None is cleared."""
+    kwargs = {
+        key: value
+        for key, value in msg.items()
+        if key not in ("id", "type", "reminder_id")
+    }
+    if "tags" in kwargs and kwargs["tags"] is None:
+        kwargs["tags"] = ()
+    return store.async_update_reminder(msg["reminder_id"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/reminder/delete",
+        probatio.Required("reminder_id"): cv.string,
+    }
+)
+@_with_store
+def ws_reminder_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Delete a reminder and its subtasks."""
+    store.async_delete_reminder(msg["reminder_id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/reminder/move",
+        probatio.Required("reminder_id"): cv.string,
+        probatio.Optional("list_id"): cv.string,
+        probatio.Optional("parent_id"): _OPTIONAL_ID,
+        probatio.Optional("previous_id"): _OPTIONAL_ID,
+    }
+)
+@_with_store
+def ws_reminder_move(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Move a reminder (position, list and/or parent)."""
+    kwargs: dict[str, Any] = {"previous_id": msg.get("previous_id")}
+    if "list_id" in msg:
+        kwargs["list_id"] = msg["list_id"]
+    if "parent_id" in msg:
+        kwargs["parent_id"] = msg["parent_id"]
+    return store.async_move_reminder(msg["reminder_id"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/reminder/complete",
+        probatio.Required("reminder_id"): cv.string,
+        probatio.Optional("completed", default=True): bool,
+    }
+)
+@_with_store
+def ws_reminder_complete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Complete or reopen a reminder; returns the next occurrence, if any."""
+    next_reminder = store.async_set_completed(msg["reminder_id"], msg["completed"])
+    return {
+        "reminder": store.get_reminder(msg["reminder_id"]).to_dict(),
+        "next": next_reminder.to_dict() if next_reminder else None,
+    }

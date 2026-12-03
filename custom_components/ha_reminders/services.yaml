@@ -1,0 +1,99 @@
+add:
+  fields:
+    title:
+      required: true
+      example: "Køb mælk"
+      selector:
+        text:
+    list:
+      example: "Indkøb"
+      selector:
+        text:
+    notes:
+      selector:
+        text:
+          multiline: true
+    due_date:
+      example: "2027-01-05"
+      selector:
+        date:
+    due_datetime:
+      example: "2027-01-05 08:00:00"
+      selector:
+        datetime:
+    priority:
+      selector:
+        select:
+          translation_key: priority
+          options:
+            - none
+            - low
+            - medium
+            - high
+    flagged:
+      selector:
+        boolean:
+    tags:
+      example: "hjem"
+      selector:
+        text:
+          multiple: true
+    url:
+      selector:
+        text:
+          type: url
+    recurrence:
+      example: "FREQ=WEEKLY;BYDAY=MO"
+      selector:
+        text:
+    parent_id:
+      selector:
+        text:
+complete:
+  fields:
+    reminder_id:
+      required: true
+      selector:
+        text:
+    completed:
+      default: true
+      selector:
+        boolean:
+snooze:
+  fields:
+    reminder_id:
+      required: true
+      selector:
+        text:
+    duration:
+      example: "01:00:00"
+      selector:
+        duration:
+    until:
+      selector:
+        datetime:
+flag:
+  fields:
+    reminder_id:
+      required: true
+      selector:
+        text:
+    flagged:
+      default: true
+      selector:
+        boolean:
+move:
+  fields:
+    reminder_id:
+      required: true
+      selector:
+        text:
+    list:
+      selector:
+        text:
+    parent_id:
+      selector:
+        text:
+    previous_id:
+      selector:
+        text:
