@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from datetime import datetime, time
 import logging
 import re
 from typing import Any, Final
@@ -27,6 +28,7 @@ from .errors import (
     ReminderValidationError,
 )
 from .models import (
+    DEFAULT_ALL_DAY_TIME,
     DEFAULT_COLOR,
     DEFAULT_ICON,
     LIST_COLORS,
@@ -35,6 +37,9 @@ from .models import (
     Priority,
     Reminder,
     ReminderList,
+    alert_key,
+    alert_time,
+    needs_alert,
 )
 from .recurrence import InvalidRecurrenceError, next_occurrence, validate_rule
 
@@ -42,8 +47,15 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY: Final = f"{DOMAIN}.data"
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 1
+STORAGE_MINOR_VERSION: Final = 2
 SAVE_DELAY: Final = 1.0
+
+# Fields that reset the alert state of a new or reopened reminder.
+_FRESH_ALERT: Final[dict[str, Any]] = {
+    "snoozed_until": None,
+    "alerted": None,
+    "location_alerted": False,
+}
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -89,6 +101,20 @@ class _RemindersStorage(Store[dict[str, Any]]):
         data = dict(old_data)
         data.setdefault("lists", [])
         data.setdefault("reminders", [])
+        if old_major_version == 1 and old_minor_version < 2:
+            # 1.2 adds alert state. Mark reminders whose alert time has
+            # already passed as alerted, so upgrading does not send a burst
+            # of old notifications.
+            now = dt_util.utcnow()
+            migrated = []
+            for item in data["reminders"]:
+                reminder = Reminder.from_dict(item)
+                fire_at = alert_time(reminder)
+                if fire_at is not None and fire_at <= now:
+                    migrated.append({**item, "alerted": alert_key(reminder)})
+                else:
+                    migrated.append(item)
+            data["reminders"] = migrated
         return data
 
 
@@ -107,6 +133,8 @@ class ReminderStore:
         self._lists: dict[str, ReminderList] = {}
         self._reminders: dict[str, Reminder] = {}
         self._listeners: list[Callable[[], None]] = []
+        # Alert time for all-day reminders; set by the alerts from options.
+        self.all_day_time: time = DEFAULT_ALL_DAY_TIME
 
     # ------------------------------------------------------------------
     # Persistence
@@ -381,7 +409,7 @@ class ReminderStore:
             created=now,
             updated=now,
         )
-        self._insert(reminder, previous_id)
+        self._insert(self._skip_past_alert(reminder), previous_id)
         self._changed()
         return self._reminders[reminder.id]
 
@@ -423,6 +451,11 @@ class ReminderStore:
             changes["url"] = _clean_url(url)
         if not isinstance(location_trigger, _Unset):
             changes["location_trigger"] = location_trigger
+            if location_trigger != reminder.location_trigger:
+                changes["location_alerted"] = False
+        if "due" in changes and changes["due"] != reminder.due:
+            # A new due value replaces any snooze.
+            changes["snoozed_until"] = None
 
         new_due = changes.get("due", reminder.due)
         new_rule = reminder.recurrence if isinstance(recurrence, _Unset) else recurrence
@@ -432,6 +465,8 @@ class ReminderStore:
         if not changes:
             return reminder
         reminder = replace(reminder, **changes, updated=dt_util.utcnow())
+        if "due" in changes:
+            reminder = self._skip_past_alert(reminder)
         self._reminders[reminder_id] = reminder
         self._changed()
         return reminder
@@ -526,7 +561,11 @@ class ReminderStore:
 
         if not completed:
             self._reminders[reminder_id] = replace(
-                reminder, completed=False, completed_at=None, updated=now
+                reminder,
+                completed=False,
+                completed_at=None,
+                snoozed_until=None,
+                updated=now,
             )
             self._changed()
             return None
@@ -546,12 +585,14 @@ class ReminderStore:
                     completed_at=None,
                     created=now,
                     updated=now,
+                    **_FRESH_ALERT,
                 )
 
         self._reminders[reminder_id] = replace(
             reminder,
             completed=True,
             completed_at=now,
+            snoozed_until=None,
             recurrence=None if next_reminder else reminder.recurrence,
             updated=now,
         )
@@ -562,6 +603,7 @@ class ReminderStore:
                 )
 
         if next_reminder is not None:
+            next_reminder = self._skip_past_alert(next_reminder)
             self._insert(next_reminder, reminder_id)
             for child in subtasks:
                 copy = replace(
@@ -572,11 +614,76 @@ class ReminderStore:
                     completed_at=None,
                     created=now,
                     updated=now,
+                    **_FRESH_ALERT,
                 )
                 self._reminders[copy.id] = copy
 
         self._changed()
         return next_reminder
+
+    # ------------------------------------------------------------------
+    # Alerts
+    # ------------------------------------------------------------------
+
+    @callback
+    def async_snooze(self, reminder_id: str, until: datetime) -> Reminder:
+        """Alert again at ``until`` without moving the due date.
+
+        A reminder without a due date gets ``until`` as its due date.
+        """
+        reminder = self.get_reminder(reminder_id)
+        if until.tzinfo is None:
+            raise ReminderValidationError(
+                "naive_datetime", "Snooze time must include a time zone"
+            )
+        if reminder.due is None:
+            reminder = replace(reminder, due=until, updated=dt_util.utcnow())
+        else:
+            reminder = replace(reminder, snoozed_until=until, updated=dt_util.utcnow())
+        reminder = self._skip_past_alert(reminder)
+        self._reminders[reminder_id] = reminder
+        self._changed()
+        return reminder
+
+    def _skip_past_alert(self, reminder: Reminder) -> Reminder:
+        """Treat an alert time that is already past when set as alerted.
+
+        Adding "Milk" for today at 10:00 should not ping the phone at once.
+        Alerts missed while Home Assistant was stopped still fire, because
+        their time was in the future when it was set.
+        """
+        if not needs_alert(reminder):
+            return reminder
+        fire_at = alert_time(reminder, self.all_day_time)
+        if fire_at is not None and fire_at <= dt_util.utcnow():
+            return replace(reminder, alerted=alert_key(reminder))
+        return reminder
+
+    @callback
+    def async_mark_alerted(self, reminder_ids: Iterable[str]) -> None:
+        """Record that the time alerts of these reminders were sent."""
+        changed = False
+        for reminder_id in reminder_ids:
+            if (reminder := self._reminders.get(reminder_id)) is None:
+                continue
+            key = alert_key(reminder)
+            if key != reminder.alerted:
+                self._reminders[reminder_id] = replace(reminder, alerted=key)
+                changed = True
+        if changed:
+            self._changed()
+
+    @callback
+    def async_mark_location_alerted(self, reminder_ids: Iterable[str]) -> None:
+        """Record that the location alerts of these reminders were sent."""
+        changed = False
+        for reminder_id in reminder_ids:
+            reminder = self._reminders.get(reminder_id)
+            if reminder is not None and not reminder.location_alerted:
+                self._reminders[reminder_id] = replace(reminder, location_alerted=True)
+                changed = True
+        if changed:
+            self._changed()
 
     # ------------------------------------------------------------------
     # Helpers

@@ -18,7 +18,7 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import dt as dt_util
 import probatio
 
-from .const import DOMAIN
+from .const import CONF_SNOOZE_MINUTES, DOMAIN
 from .errors import ListNotFoundError
 from .models import Due, Priority
 from .store import ReminderStore
@@ -121,6 +121,13 @@ def resolve_list(hass: HomeAssistant, store: ReminderStore, value: str) -> str:
     raise ListNotFoundError(value)
 
 
+def _snooze_default(hass: HomeAssistant) -> timedelta:
+    """Return the configured snooze duration (same as the Snooze button)."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    minutes = entries[0].options.get(CONF_SNOOZE_MINUTES) if entries else None
+    return timedelta(minutes=int(minutes)) if minutes else DEFAULT_SNOOZE
+
+
 def _localize(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=dt_util.get_default_time_zone())
@@ -182,10 +189,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
         if ATTR_UNTIL in call.data:
             until = _localize(call.data[ATTR_UNTIL])
         else:
-            until = dt_util.now() + call.data.get(ATTR_DURATION, DEFAULT_SNOOZE)
-        # Snoozing gives the reminder a time of day, even if it was all-day.
-        reminder = store.async_update_reminder(
-            call.data[ATTR_REMINDER_ID], due=until.replace(microsecond=0)
+            until = dt_util.now() + call.data.get(ATTR_DURATION, _snooze_default(hass))
+        # The due date stays put, so a repeating series does not drift.
+        reminder = store.async_snooze(
+            call.data[ATTR_REMINDER_ID], until.replace(microsecond=0)
         )
         return {"reminder": reminder.to_dict()}
 

@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .alerts import ReminderAlerts
 from .const import DOMAIN
 from .frontend import async_register_frontend
 from .services import async_setup_services
@@ -33,6 +34,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HaRemindersConfigEntry) 
     await store.async_load()
     entry.runtime_data = store
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    alerts = ReminderAlerts(hass, store, dict(entry.options))
+    entry.async_on_unload(alerts.async_start())
     await async_register_frontend(hass)
     return True
 

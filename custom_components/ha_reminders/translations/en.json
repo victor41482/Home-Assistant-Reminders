@@ -191,6 +191,31 @@
     },
     "not_a_sibling": {
       "message": "{previous_id} is not at the same level in the list."
+    },
+    "naive_datetime": {
+      "message": "Snooze time must include a time zone."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Alerts",
+        "description": "Choose how reminders alert you when they are due or when someone arrives at or leaves a place.",
+        "data": {
+          "notify_services": "Notify mobile apps",
+          "all_day_time": "Alert time for all-day reminders",
+          "snooze_minutes": "Snooze duration"
+        },
+        "data_description": {
+          "notify_services": "Notifications include Complete and Snooze buttons. The event ha_reminders_reminder_due is always fired.",
+          "all_day_time": "Reminders without a time of day alert at this time.",
+          "snooze_minutes": "How long the Snooze button postpones a reminder."
+        }
+      }
+    }
+  },
+  "common": {
+    "action_complete": "Complete",
+    "action_snooze": "Snooze"
   }
 }
