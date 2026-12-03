@@ -95,7 +95,7 @@ async def test_round_trip_persistence(
         url="https://example.com",
         recurrence="FREQ=YEARLY",
         location_trigger=LocationTrigger(
-            zone="zone.home", event=LocationEvent.LEAVE, person="person.victor"
+            zone="zone.home", event=LocationEvent.LEAVE, person="person.anna"
         ),
     )
     store.async_create_reminder(inbox, "Køb and", parent_id=parent.id, due=due.date())

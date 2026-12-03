@@ -3,16 +3,13 @@
 [![CI](https://github.com/victor41482/Home-Assistant-Reminders/actions/workflows/ci.yml/badge.svg)](https://github.com/victor41482/Home-Assistant-Reminders/actions/workflows/ci.yml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 
-Påmindelser i Apple-stil til Home Assistant. Integrationen kopierer Apple
-Påmindelser i både funktioner og udseende: lister, underopgaver,
-gentagelser, markeringer, tags, steds­baserede påmindelser og et kort, der
-ligner appen.
+Påmindelser i Apple-stil til Home Assistant: lister, underopgaver,
+gentagelser, markeringer, tags og et kort, der ligner appen.
 
 Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 
-> **Status:** Under udvikling. Datamodel og lokal lagring er på plads;
-> entiteter, kortets brugerflade, notifikationer og Assist kommer i de næste faser (se
-> [Køreplan](#køreplan)).
+> **Tidlig version:** Integrationen gemmer lister og påmindelser lokalt, men
+> brugerfladen er endnu ikke færdig.
 
 ## Krav
 
@@ -53,64 +50,6 @@ Home Assistant. Hvis kortet ser forældet ud bagefter, så genindlæs siden
 ```yaml
 type: custom:ha-reminders-card
 ```
-
-## Køreplan
-
-| Fase | Indhold | Status |
-| ---- | ------- | ------ |
-| 0 | Struktur, HACS, CI og release-workflow | ✅ |
-| 1 | Datamodel, lagring med migrering, config flow, tests | ✅ |
-| 2 | `todo`-entitet pr. liste, WebSocket-API med live-opdatering, services | ⏳ |
-| 3 | Planlægger: forfaldstidspunkter, gentagelser, notifikationer med *Fuldfør/Udsæt*, zone-triggere | ⏳ |
-| 4 | Kort i Apple-stil: smarte lister, detaljeark, søgning, træk og swipe, lyst/mørkt tema, sidepanel | ⏳ |
-| 5 | Assist: danske sætninger ("mind mig om X i morgen kl 8") | ⏳ |
-| 6 | Første release v0.1.0 | ⏳ |
-
-Detaljer om de kommende faser står i [docs/ROADMAP.md](docs/ROADMAP.md).
-
-## Udvikling
-
-Koden og kommentarerne er på engelsk; brugerfladen er på dansk (med
-oversættelser forberedt).
-
-```text
-custom_components/ha_reminders/   Integrationen (Python)
-frontend/                         Kortet (TypeScript + Lit), bygges ind i integrationen
-tests/                            Pytest-tests
-```
-
-### Python
-
-Kræver Python 3.14.
-
-```bash
-python3.14 -m venv .venv && source .venv/bin/activate
-pip install -r requirements_dev.txt
-ruff check . && ruff format --check .
-pytest
-```
-
-### Kortet
-
-```bash
-cd frontend
-npm ci
-npm run typecheck
-npm run build   # skriver til custom_components/ha_reminders/frontend/
-npm run watch   # genbygger ved ændringer
-```
-
-### Release
-
-Gå til **Actions → Release → Run workflow**, vælg branch (normalt `main`), og
-skriv versionen (fx `0.1.0`). Du kan også pushe et tag:
-
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
-
-Workflowet bygger kortet, skriver versionen ind i `manifest.json`, pakker
-`ha_reminders.zip` og opretter en GitHub-release, som HACS installerer fra.
 
 ## Licens
 
