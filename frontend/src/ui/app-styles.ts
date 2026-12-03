@@ -20,7 +20,7 @@ export const appStyles = css`
   }
   :host([panel]) .root {
     border-radius: 0;
-    min-height: 100vh;
+    min-height: 0;
   }
   .status,
   .empty {

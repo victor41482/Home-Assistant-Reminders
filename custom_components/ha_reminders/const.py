@@ -28,3 +28,11 @@ DEFAULT_SNOOZE_MINUTES: Final = 60
 # Actionable notifications (mobile app). The reminder id follows the prefix.
 ACTION_COMPLETE: Final = "HA_REMINDERS_COMPLETE_"
 ACTION_SNOOZE: Final = "HA_REMINDERS_SNOOZE_"
+
+# Sidebar panel
+CONF_SIDEBAR_PANEL = "sidebar_panel"
+DEFAULT_SIDEBAR_PANEL = True
+PANEL_URL_PATH = "ha-reminders"
+PANEL_ELEMENT = "ha-reminders-panel"
+PANEL_ICON = "mdi:checkbox-marked-circle-outline"
+PANEL_TITLES = {"da": "Påmindelser", "en": "Reminders"}

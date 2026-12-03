@@ -204,12 +204,14 @@
         "data": {
           "notify_services": "Giv besked på mobilapps",
           "all_day_time": "Tidspunkt for påmindelser uden klokkeslæt",
-          "snooze_minutes": "Udsæt i"
+          "snooze_minutes": "Udsæt i",
+          "sidebar_panel": "Sidepanel"
         },
         "data_description": {
           "notify_services": "Notifikationerne har knapperne Fuldfør og Udsæt. Hændelsen ha_reminders_reminder_due sendes altid.",
           "all_day_time": "Påmindelser uden klokkeslæt giver besked på dette tidspunkt.",
-          "snooze_minutes": "Hvor længe knappen Udsæt udskyder en påmindelse."
+          "snooze_minutes": "Hvor længe knappen Udsæt udskyder en påmindelse.",
+          "sidebar_panel": "Vis Påmindelser som en side i fuld skærm i sidepanelet."
         }
       }
     }

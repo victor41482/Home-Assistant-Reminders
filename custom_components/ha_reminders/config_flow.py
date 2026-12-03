@@ -17,8 +17,10 @@ import probatio
 from .const import (
     CONF_ALL_DAY_TIME,
     CONF_NOTIFY_SERVICES,
+    CONF_SIDEBAR_PANEL,
     CONF_SNOOZE_MINUTES,
     DEFAULT_ALL_DAY_TIME,
+    DEFAULT_SIDEBAR_PANEL,
     DEFAULT_SNOOZE_MINUTES,
     DOMAIN,
     NAME,
@@ -94,6 +96,10 @@ class OptionsFlowHandler(OptionsFlowWithReload):
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
+                probatio.Optional(
+                    CONF_SIDEBAR_PANEL,
+                    default=options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL),
+                ): selector.BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

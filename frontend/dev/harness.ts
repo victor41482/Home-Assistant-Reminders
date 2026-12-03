@@ -196,3 +196,15 @@ host.style.height = `${params.get("height") ?? 760}px`;
 document.body.style.background = params.get("dark") === "1" ? "#111" : "#ddd";
 host.appendChild(card);
 (window as any).card = card;
+
+// ?panel=1 shows the sidebar panel element instead of the card.
+if (params.get("panel") === "1") {
+  host.innerHTML = "";
+  customElements.define("ha-menu-button", class extends HTMLElement {
+    connectedCallback() { this.textContent = "☰"; this.style.padding = "12px"; }
+  });
+  const panel = document.createElement("ha-reminders-panel") as any;
+  panel.hass = hass;
+  panel.narrow = params.get("narrow") === "1";
+  host.appendChild(panel);
+}

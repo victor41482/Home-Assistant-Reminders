@@ -4,6 +4,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { localize } from "./localize";
 import type { HomeAssistant, LovelaceCardConfig } from "./types";
 import "./ui/app";
+import "./ha-reminders-panel";
 
 const CARD_TYPE = "ha-reminders-card";
 

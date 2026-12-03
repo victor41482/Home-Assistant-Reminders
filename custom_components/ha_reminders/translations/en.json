@@ -204,12 +204,14 @@
         "data": {
           "notify_services": "Notify mobile apps",
           "all_day_time": "Alert time for all-day reminders",
-          "snooze_minutes": "Snooze duration"
+          "snooze_minutes": "Snooze duration",
+          "sidebar_panel": "Sidebar panel"
         },
         "data_description": {
           "notify_services": "Notifications include Complete and Snooze buttons. The event ha_reminders_reminder_due is always fired.",
           "all_day_time": "Reminders without a time of day alert at this time.",
-          "snooze_minutes": "How long the Snooze button postpones a reminder."
+          "snooze_minutes": "How long the Snooze button postpones a reminder.",
+          "sidebar_panel": "Show Reminders as a full-screen page in the sidebar."
         }
       }
     }

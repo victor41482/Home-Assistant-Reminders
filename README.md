@@ -146,6 +146,12 @@ Kortet ligner Påmindelser-appen på iPhone og iPad:
 - Følger Home Assistants lyse og mørke tema. Store trykflader, så det fungerer
   på en vægskærm i køkkenet.
 
+### Sidepanelet
+
+Integrationen tilføjer også **Påmindelser** i Home Assistants sidepanel: den
+samme app i fuld skærm. Du kan slå det fra under **Indstillinger → Enheder og
+tjenester → HA Reminders → Konfigurer → Sidepanel**.
+
 Kortet bruger Material Design-ikoner og systemets skrifttype, ikke Apples egne
 ikoner eller skrifter.
 

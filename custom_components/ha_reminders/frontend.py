@@ -14,7 +14,16 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
-from .const import CARD_FILENAME, DOMAIN, FRONTEND_DIR, FRONTEND_URL_BASE
+from .const import (
+    CARD_FILENAME,
+    DOMAIN,
+    FRONTEND_DIR,
+    FRONTEND_URL_BASE,
+    PANEL_ELEMENT,
+    PANEL_ICON,
+    PANEL_TITLES,
+    PANEL_URL_PATH,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,4 +63,39 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
         # The version query string busts browser caches after an update.
         add_extra_js_url(hass, f"{FRONTEND_URL_BASE}/{CARD_FILENAME}?v={version}")
 
-    hass.data[_DATA_REGISTERED] = True
+    hass.data[_DATA_REGISTERED] = version
+
+
+def _card_url(hass: HomeAssistant) -> str | None:
+    version = hass.data.get(_DATA_REGISTERED)
+    if not version:
+        return None
+    return f"{FRONTEND_URL_BASE}/{CARD_FILENAME}?v={version}"
+
+
+async def async_register_panel(hass: HomeAssistant) -> bool:
+    """Add the full-screen reminders panel to the sidebar."""
+    url = _card_url(hass)
+    if url is None or "frontend" not in hass.config.components:
+        return False
+    from homeassistant.components import panel_custom  # noqa: PLC0415
+
+    language = hass.config.language.split("-")[0]
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name=PANEL_ELEMENT,
+        sidebar_title=PANEL_TITLES.get(language, PANEL_TITLES["en"]),
+        sidebar_icon=PANEL_ICON,
+        module_url=url,
+    )
+    return True
+
+
+def async_remove_panel(hass: HomeAssistant) -> None:
+    """Remove the sidebar panel again."""
+    from homeassistant.components.frontend import (  # noqa: PLC0415
+        async_remove_panel as remove,
+    )
+
+    remove(hass, PANEL_URL_PATH, warn_if_unknown=False)
