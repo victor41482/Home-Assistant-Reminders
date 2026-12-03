@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Opsæt HA Reminders",
+        "description": "Påmindelser gemmes lokalt i Home Assistant. Der oprettes to lister, så du kan komme i gang."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Allerede konfigureret. Kun én konfiguration er mulig."
+    }
+  }
+}

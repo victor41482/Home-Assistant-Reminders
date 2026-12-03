@@ -1,0 +1,20 @@
+{
+  "name": "ha-reminders-card",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Apple Reminders-style Lovelace card for the HA Reminders integration",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

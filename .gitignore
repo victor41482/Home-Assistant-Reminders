@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+
+# Built card bundle (produced by `npm run build`, shipped in the release zip)
+custom_components/ha_reminders/frontend/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
