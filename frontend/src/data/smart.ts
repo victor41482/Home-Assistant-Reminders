@@ -121,14 +121,15 @@ export function smartSections(
 function todaySections(items: Reminder[], snapshot: Snapshot, clock: Clock, t: T): Section[] {
   const today = dayKey(clock.now, clock.timeZone);
   const sorted = items.sort(byDue(snapshot, clock));
+  // All-day reminders come first without a heading, as in Apple's Today.
   const sections: Section[] = [
-    { key: "overdue", title: t("section.overdue"), reminders: [] },
     { key: "all_day", title: "", reminders: [] },
+    { key: "overdue", title: t("section.overdue"), reminders: [] },
     { key: "morning", title: t("section.morning"), reminders: [] },
     { key: "afternoon", title: t("section.afternoon"), reminders: [] },
     { key: "tonight", title: t("section.tonight"), reminders: [] },
   ];
-  const [overdue, allDay, morning, afternoon, tonight] = sections;
+  const [allDay, overdue, morning, afternoon, tonight] = sections;
   for (const r of sorted) {
     const day = dueDay(r, clock.timeZone)!;
     const hour = dueHour(r, clock.timeZone);

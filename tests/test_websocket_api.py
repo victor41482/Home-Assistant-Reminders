@@ -151,3 +151,63 @@ async def test_errors_are_translated(client: Any, store: ReminderStore) -> None:
         due="i morgen",
     )
     assert msg["error"]["code"] == "invalid_format"
+
+
+async def test_card_payloads(client: Any, store: ReminderStore) -> None:
+    """The exact messages the card sends are accepted (card/backend contract)."""
+    inbox = store.lists()[0].id
+    first = await _cmd(client, "reminder/create", list_id=inbox, title="A")
+    assert first["success"], first
+    # Enter on a row: the next row is inserted right after it.
+    after = await _cmd(
+        client,
+        "reminder/create",
+        list_id=inbox,
+        title="B",
+        previous_id=first["result"]["id"],
+    )
+    assert after["success"], after
+    # Detail sheet: naive local time, tags, location without person.
+    detail = await _cmd(
+        client,
+        "reminder/create",
+        list_id=inbox,
+        title="C",
+        due="2027-03-01T08:30:00",
+        recurrence="FREQ=WEEKLY",
+        tags=["privat"],
+        flagged=True,
+        priority="low",
+        location_trigger={"zone": "zone.home", "event": "enter", "person": None},
+    )
+    assert detail["success"], detail
+    assert detail["result"]["due"] == "2027-03-01T08:30:00+01:00"
+    # Drag: only reminder_id and previous_id.
+    moved = await _cmd(
+        client, "reminder/move", reminder_id=detail["result"]["id"], previous_id=None
+    )
+    assert moved["success"], moved
+    assert [r.title for r in store.reminders(inbox)] == ["C", "A", "B"]
+    # Un-check.
+    await _cmd(client, "reminder/complete", reminder_id=first["result"]["id"])
+    reopened = await _cmd(
+        client, "reminder/complete", reminder_id=first["result"]["id"], completed=False
+    )
+    assert reopened["result"]["reminder"]["completed"] is False
+    # Detail sheet update: clear fields with None.
+    cleared = await _cmd(
+        client,
+        "reminder/update",
+        reminder_id=detail["result"]["id"],
+        due=None,
+        recurrence=None,
+        url=None,
+        location_trigger=None,
+    )
+    assert cleared["success"], cleared
+    # List editor.
+    new_list = await _cmd(
+        client, "list/create", name="Have", color="#00C8B3", icon="mdi:leaf"
+    )
+    assert new_list["result"]["color"] == "#00C8B3"
+    assert new_list["result"]["icon"] == "mdi:leaf"

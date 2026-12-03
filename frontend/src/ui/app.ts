@@ -177,7 +177,8 @@ export class ReminderApp extends LitElement {
   private _applyStart(): void {
     if (this._startApplied || !this._snapshot) return;
     this._startApplied = true;
-    const start = this.config.start;
+    // Without the overview there must be a list to show.
+    const start = this.config.start ?? (this.config.hide_lists ? "today" : undefined);
     if (start && (SMART_LISTS as string[]).includes(start)) {
       this._route = { kind: "smart", id: start as SmartListId };
       return;
