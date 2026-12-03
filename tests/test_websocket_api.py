@@ -211,3 +211,56 @@ async def test_card_payloads(client: Any, store: ReminderStore) -> None:
     )
     assert new_list["result"]["color"] == "#00C8B3"
     assert new_list["result"]["icon"] == "mdi:leaf"
+
+
+async def test_section_commands(client: Any, store: ReminderStore) -> None:
+    async def cmd(type_: str, **data: Any) -> dict[str, Any]:
+        return await _cmd(client, type_, **data)
+
+    inbox = store.lists()[0].id
+
+    msg = await cmd("section/create", list_id=inbox, name="Frugt")
+    assert msg["success"], msg
+    section_id = msg["result"]["id"]
+    msg = await cmd(
+        "section/update", list_id=inbox, section_id=section_id, name="Grønt"
+    )
+    assert msg["result"]["name"] == "Grønt"
+    second = (await cmd("section/create", list_id=inbox, name="Mejeri"))["result"]
+    msg = await cmd(
+        "section/move", list_id=inbox, section_id=second["id"], previous_id=None
+    )
+    assert msg["success"]
+    assert [s.name for s in store.get_list(inbox).sections] == ["Mejeri", "Grønt"]
+
+    msg = await cmd(
+        "reminder/create",
+        list_id=inbox,
+        title="Æbler",
+        section_id=section_id,
+        due="2027-03-01T08:30:00",
+        early_alert=60,
+    )
+    assert msg["success"], msg
+    assert msg["result"]["section_id"] == section_id
+    assert msg["result"]["early_alert"] == 60
+    reminder_id = msg["result"]["id"]
+    msg = await cmd(
+        "reminder/move",
+        reminder_id=reminder_id,
+        section_id=second["id"],
+        previous_id=None,
+    )
+    assert msg["result"]["section_id"] == second["id"]
+    msg = await cmd(
+        "reminder/update", reminder_id=reminder_id, section_id=None, early_alert=None
+    )
+    assert msg["result"]["section_id"] is None
+    assert msg["result"]["early_alert"] is None
+
+    msg = await cmd("section/delete", list_id=inbox, section_id=section_id)
+    assert msg["success"]
+    msg = await cmd("section/delete", list_id=inbox, section_id=section_id)
+    assert msg["error"]["code"] == "section_not_found"
+    lists = (await cmd("data"))["result"]["lists"]
+    assert lists[0]["sections"] == [{"id": second["id"], "name": "Mejeri"}]

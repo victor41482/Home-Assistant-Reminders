@@ -63,6 +63,10 @@ _REMINDER_FIELDS: dict[Any, Any] = {
     probatio.Optional("url"): probatio.Any(None, str),
     probatio.Optional("recurrence"): probatio.Any(None, cv.string),
     probatio.Optional("location_trigger"): _location_trigger,
+    probatio.Optional("section_id"): _OPTIONAL_ID,
+    probatio.Optional("early_alert"): probatio.Any(
+        None, probatio.All(int, probatio.Range(min=0))
+    ),
 }
 
 
@@ -76,6 +80,10 @@ def async_setup_websocket_api(hass: HomeAssistant) -> None:
         ws_list_update,
         ws_list_delete,
         ws_list_move,
+        ws_section_create,
+        ws_section_update,
+        ws_section_delete,
+        ws_section_move,
         ws_reminder_create,
         ws_reminder_update,
         ws_reminder_delete,
@@ -256,6 +264,89 @@ def ws_list_move(
 
 
 # ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/section/create",
+        probatio.Required("list_id"): cv.string,
+        probatio.Required("name"): cv.string,
+        probatio.Optional("previous_id"): _OPTIONAL_ID,
+    }
+)
+@_with_store
+def ws_section_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Add a section to a list."""
+    kwargs = {"previous_id": msg["previous_id"]} if "previous_id" in msg else {}
+    return store.async_create_section(msg["list_id"], msg["name"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/section/update",
+        probatio.Required("list_id"): cv.string,
+        probatio.Required("section_id"): cv.string,
+        probatio.Required("name"): cv.string,
+    }
+)
+@_with_store
+def ws_section_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Rename a section."""
+    return store.async_update_section(
+        msg["list_id"], msg["section_id"], name=msg["name"]
+    ).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/section/delete",
+        probatio.Required("list_id"): cv.string,
+        probatio.Required("section_id"): cv.string,
+    }
+)
+@_with_store
+def ws_section_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Delete a section; its reminders stay in the list."""
+    store.async_delete_section(msg["list_id"], msg["section_id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/section/move",
+        probatio.Required("list_id"): cv.string,
+        probatio.Required("section_id"): cv.string,
+        probatio.Optional("previous_id"): _OPTIONAL_ID,
+    }
+)
+@_with_store
+def ws_section_move(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Move a section after ``previous_id`` (None = first)."""
+    store.async_move_section(msg["list_id"], msg["section_id"], msg.get("previous_id"))
+
+
+# ---------------------------------------------------------------------------
 # Reminders
 # ---------------------------------------------------------------------------
 
@@ -338,6 +429,7 @@ def ws_reminder_delete(
         probatio.Optional("list_id"): cv.string,
         probatio.Optional("parent_id"): _OPTIONAL_ID,
         probatio.Optional("previous_id"): _OPTIONAL_ID,
+        probatio.Optional("section_id"): _OPTIONAL_ID,
     }
 )
 @_with_store
@@ -351,8 +443,9 @@ def ws_reminder_move(
     kwargs: dict[str, Any] = {"previous_id": msg.get("previous_id")}
     if "list_id" in msg:
         kwargs["list_id"] = msg["list_id"]
-    if "parent_id" in msg:
-        kwargs["parent_id"] = msg["parent_id"]
+    for key in ("parent_id", "section_id"):
+        if key in msg:
+            kwargs[key] = msg[key]
     return store.async_move_reminder(msg["reminder_id"], **kwargs).to_dict()
 
 

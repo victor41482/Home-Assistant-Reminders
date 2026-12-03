@@ -8,6 +8,7 @@ export function list(id: string, name: string, order = 0, color = "#0088FF"): Re
     color,
     icon: "mdi:format-list-bulleted",
     order,
+    sections: [],
     created: "2027-01-01T00:00:00+00:00",
     updated: "2027-01-01T00:00:00+00:00",
   };
@@ -32,6 +33,8 @@ export function reminder(listId: string, title: string, extra: Partial<Reminder>
     parent_id: null,
     recurrence: null,
     location_trigger: null,
+    section_id: null,
+    early_alert: null,
     completed: false,
     completed_at: null,
     snoozed_until: null,

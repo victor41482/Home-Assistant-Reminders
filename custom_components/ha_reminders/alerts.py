@@ -50,11 +50,19 @@ from .const import (
     DEFAULT_SNOOZE_MINUTES,
     DOMAIN,
     EVENT_REMINDER_DUE,
+    TRIGGER_EARLY,
     TRIGGER_LOCATION,
     TRIGGER_TIME,
 )
 from .errors import ReminderError
-from .models import LocationEvent, Reminder, alert_time, needs_alert
+from .models import (
+    LocationEvent,
+    Reminder,
+    alert_time,
+    early_alert_time,
+    needs_alert,
+    needs_early_alert,
+)
 from .store import ReminderStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -130,18 +138,30 @@ class ReminderAlerts:
     def _alert_time(self, reminder: Reminder) -> datetime | None:
         return alert_time(reminder, self.all_day_time)
 
+    def _pending(self) -> list[tuple[Reminder, str, datetime]]:
+        """Return all pending time alerts: (reminder, trigger, fire time)."""
+        pending: list[tuple[Reminder, str, datetime]] = []
+        for reminder in self.store.reminders():
+            if (
+                needs_alert(reminder)
+                and (fire_at := self._alert_time(reminder)) is not None
+            ):
+                pending.append((reminder, TRIGGER_TIME, fire_at))
+            if (
+                needs_early_alert(reminder)
+                and (early_at := early_alert_time(reminder, self.all_day_time))
+                is not None
+            ):
+                pending.append((reminder, TRIGGER_EARLY, early_at))
+        return pending
+
     @callback
     def _schedule(self) -> None:
         """(Re)arm the timer for the earliest pending alert."""
         if self._cancel_timer:
             self._cancel_timer()
             self._cancel_timer = None
-        pending = [
-            fire_at
-            for reminder in self.store.reminders()
-            if needs_alert(reminder)
-            and (fire_at := self._alert_time(reminder)) is not None
-        ]
+        pending = [fire_at for _, _, fire_at in self._pending()]
         if pending:
             self._cancel_timer = async_track_point_in_utc_time(
                 self.hass, self._handle_timer, dt_util.as_utc(min(pending))
@@ -157,20 +177,24 @@ class ReminderAlerts:
         """Alert every reminder whose alert time has passed, then reschedule."""
         if not self._started:
             return
-        due = [
-            reminder
-            for reminder in self.store.reminders()
-            if needs_alert(reminder)
-            and (fire_at := self._alert_time(reminder)) is not None
-            and fire_at <= now
-        ]
-        for reminder in due:
-            self._alert(reminder, TRIGGER_TIME)
-        if due:
-            # Triggers the store listener, which reschedules.
-            self.store.async_mark_alerted(reminder.id for reminder in due)
-        else:
+        due = [item for item in self._pending() if item[2] <= now]
+        # An early alert that is overtaken by the alert itself is skipped.
+        on_time = {
+            reminder.id for reminder, trigger, _ in due if trigger == TRIGGER_TIME
+        }
+        for reminder, trigger, _ in due:
+            if trigger == TRIGGER_EARLY and reminder.id in on_time:
+                continue
+            self._alert(reminder, trigger)
+        if not due:
             self._schedule()
+            return
+        # Marking triggers the store listener, which reschedules.
+        early = [r.id for r, trigger, _ in due if trigger == TRIGGER_EARLY]
+        if early:
+            self.store.async_mark_early_alerted(early)
+        if on_time:
+            self.store.async_mark_alerted(on_time)
 
     # ------------------------------------------------------------------
     # Location alerts

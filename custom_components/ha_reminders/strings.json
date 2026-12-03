@@ -194,6 +194,15 @@
     },
     "naive_datetime": {
       "message": "Snooze time must include a time zone."
+    },
+    "section_not_found": {
+      "message": "Section {section_id} not found."
+    },
+    "subtask_section": {
+      "message": "Subtasks follow their parent's section."
+    },
+    "invalid_early_alert": {
+      "message": "The early reminder must be between 1 minute and 4 weeks."
     }
   },
   "options": {

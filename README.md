@@ -88,6 +88,10 @@ Home Assistant var slukket, giver besked, når Home Assistant er startet. Et
 tidspunkt, der allerede er passeret, når du opretter påmindelsen, giver ingen
 besked.
 
+En **tidlig påmindelse** (fx 15 minutter eller 1 dag før) giver en ekstra
+besked før forfaldstidspunktet. Var Home Assistant slukket, så både den tidlige
+og den egentlige besked blev overset, sendes kun den egentlige.
+
 Under **Indstillinger → Enheder og tjenester → HA Reminders → Konfigurer**
 kan du vælge:
 
@@ -101,7 +105,7 @@ Hændelsens data er påmindelsen (samme felter som tjenesternes svar) plus:
 | Felt | Indhold |
 | ---- | ------- |
 | `list_name` | Listens navn |
-| `trigger` | `time` eller `location` |
+| `trigger` | `time`, `early` (tidlig påmindelse) eller `location` |
 | `zone`, `person`, `location_event` | Kun ved `location`: zonen, personen og `enter`/`leave` |
 
 Eksempel på en automation, der læser påmindelsen op:
@@ -133,6 +137,9 @@ Kortet ligner Påmindelser-appen på iPhone og iPad:
 - **Smarte lister** øverst: I dag, Planlagt, Alle, Markeret og Fuldført, med
   antal. I dag og Planlagt grupperer efter tidspunkt og dag.
 - **Mine lister** med farve og ikon. *Tilføj liste* vælger navn, farve og ikon.
+- **Sektioner** i en liste (fx *Frugt og grønt* og *Mejeri* i Indkøb): vælg
+  *Tilføj sektion* i ⋯-menuen. Tryk på en sektions navn for at omdøbe den; slet
+  navnet for at slette sektionen. Træk påmindelser mellem sektionerne.
 - **Tilføj hurtigt**: tryk *Ny påmindelse* eller på en tom plads i listen,
   skriv og tryk Enter for at fortsætte med den næste.
 - **Fuldfør** ved at trykke på cirklen. Påmindelsen bliver stående et øjeblik,

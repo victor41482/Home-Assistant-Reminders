@@ -22,6 +22,8 @@ export interface Section {
   title: string;
   /** Set when the section belongs to a user list (the "All" view). */
   list?: ReminderList;
+  /** Set for a section of a user list. */
+  sectionId?: string;
   reminders: Reminder[];
 }
 
@@ -220,4 +222,27 @@ export function search(snapshot: Snapshot, query: string): Section[] {
       reminders: hits.filter((r) => r.list_id === list.id).sort(sort),
     }))
     .filter((s) => s.reminders.length > 0);
+}
+
+/**
+ * Group a user list into its sections. Reminders without a (known) section
+ * come first in an untitled section; subtasks stay with their parent.
+ */
+export function listSections(list: ReminderList, reminders: Reminder[]): Section[] {
+  const known = new Set(list.sections.map((s) => s.id));
+  const sectionOf = new Map<string, string | null>();
+  for (const r of reminders) {
+    if (r.parent_id === null) sectionOf.set(r.id, r.section_id && known.has(r.section_id) ? r.section_id : null);
+  }
+  const keyOf = (id: string | null) => (id === null ? list.id : `section:${id}`);
+  const sections: Section[] = [
+    { key: keyOf(null), title: "", list, reminders: [] },
+    ...list.sections.map((s) => ({ key: keyOf(s.id), title: s.name, list, sectionId: s.id, reminders: [] })),
+  ];
+  const byKey = new Map(sections.map((s) => [s.key, s]));
+  for (const r of reminders) {
+    const section = sectionOf.get(r.parent_id ?? r.id) ?? null;
+    byKey.get(keyOf(section))!.reminders.push(r);
+  }
+  return sections;
 }

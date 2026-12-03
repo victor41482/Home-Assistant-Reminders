@@ -16,6 +16,7 @@ FRONTEND_URL_BASE: Final = f"/{DOMAIN}"
 # Alerts.
 EVENT_REMINDER_DUE: Final = f"{DOMAIN}_reminder_due"
 TRIGGER_TIME: Final = "time"
+TRIGGER_EARLY: Final = "early"
 TRIGGER_LOCATION: Final = "location"
 
 # Options.

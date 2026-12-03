@@ -8,6 +8,11 @@ export interface LocationTrigger {
   person: string | null;
 }
 
+export interface ListSection {
+  id: string;
+  name: string;
+}
+
 export interface ReminderList {
   id: string;
   name: string;
@@ -16,6 +21,8 @@ export interface ReminderList {
   order: number;
   created: string;
   updated: string;
+  /** Sections in display order (reminders without one come first). */
+  sections: ListSection[];
 }
 
 export interface Reminder {
@@ -33,6 +40,9 @@ export interface Reminder {
   parent_id: string | null;
   recurrence: string | null;
   location_trigger: LocationTrigger | null;
+  section_id: string | null;
+  /** Minutes before the due time for an extra alert. */
+  early_alert: number | null;
   completed: boolean;
   completed_at: string | null;
   snoozed_until: string | null;

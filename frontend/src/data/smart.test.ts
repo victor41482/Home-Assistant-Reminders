@@ -104,3 +104,21 @@ describe("smart lists", () => {
     expect(search(data2, " ")).toEqual([]);
   });
 });
+
+import { listSections } from "./smart";
+
+describe("listSections", () => {
+  it("groups by section with subtasks under their parent", () => {
+    const l = { ...list("l", "Indkøb"), sections: [{ id: "s1", name: "Frugt" }] };
+    const a = reminder("l", "Brød");
+    const b = reminder("l", "Æbler", { section_id: "s1" });
+    const c = reminder("l", "Røde", { parent_id: b.id });
+    const d = reminder("l", "Ukendt", { section_id: "gone" });
+    const sections = listSections(l, [a, b, c, d]);
+    expect(sections.map((s) => [s.title, s.reminders.map((r) => r.title)])).toEqual([
+      ["", ["Brød", "Ukendt"]],
+      ["Frugt", ["Æbler", "Røde"]],
+    ]);
+    expect(sections[1].sectionId).toBe("s1");
+  });
+});

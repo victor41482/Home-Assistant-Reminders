@@ -13,6 +13,7 @@ import {
   type SmartListId,
   listCount,
   listReminders,
+  listSections,
   search,
   smartCount,
   smartSections,
@@ -34,6 +35,7 @@ import {
   mdiInformationOutline,
   mdiMagnify,
   mdiMapMarker,
+  mdiPlus,
   mdiPlusCircle,
   mdiRepeat,
   mdiTrayFull,
@@ -61,6 +63,8 @@ interface NewRow {
   parentId?: string | null;
   due?: string | null;
   flagged?: boolean;
+  /** List section the reminder is created in. */
+  sectionId?: string | null;
   /** Section the row is shown in. */
   sectionKey: string;
 }
@@ -108,6 +112,8 @@ export class ReminderApp extends LitElement {
   @state() private _listEditor: { id?: string } | null = null;
 
   @state() private _menu = false;
+
+  @state() private _newSection = false;
 
   @state() private _confirm: { text: string; action: () => void } | null = null;
 
@@ -516,9 +522,10 @@ export class ReminderApp extends LitElement {
       { key: list.id, title: "", reminders: listReminders(list, this._lingerView(), showCompleted) },
     ])[0].reminders;
     const completedCount = snapshot.reminders.filter((r) => r.list_id === list.id && r.completed).length;
-    const sections: Section[] = [{ key: list.id, title: "", list, reminders }];
+    const sections = listSections(list, reminders);
     const menu = html`
       <button @click=${() => (this._listEditor = { id: list.id })}>${this.t("list.info")}</button>
+      <button @click=${() => this._startNewSection()}>${this.t("list.add_section")}</button>
       <button @click=${() => this._toggleCompleted(key)}>
         ${this.t(showCompleted ? "list.hide_completed" : "list.show_completed")}
       </button>
@@ -540,12 +547,26 @@ export class ReminderApp extends LitElement {
           this._renderSection(section, {
             color: list.color,
             canAdd: true,
-            addDefaults: { listId: list.id, sectionKey: section.key },
+            addDefaults: { listId: list.id, sectionKey: section.key, sectionId: section.sectionId ?? null },
             draggable: true,
+            editableTitle: true,
           }),
         )}
+        ${this._newSection
+          ? html`<section class="section titled">
+              <input
+                class="section-title section-input new-section"
+                placeholder=${this.t("list.new_section")}
+                @keydown=${(e: KeyboardEvent) => {
+                  if (e.key === "Enter" && !e.isComposing) (e.target as HTMLInputElement).blur();
+                  if (e.key === "Escape") this._newSection = false;
+                }}
+                @blur=${(e: Event) => this._createSection(list, (e.target as HTMLInputElement).value)}
+              />
+            </section>`
+          : nothing}
       </div>
-      ${sections[0].reminders.length === 0 && !this._newRow
+      ${reminders.length === 0 && list.sections.length === 0 && !this._newRow
         ? html`<div class="empty">${this.t("list.empty")}</div>`
         : nothing}
       <button
@@ -567,13 +588,38 @@ export class ReminderApp extends LitElement {
       addDefaults?: NewRow;
       draggable?: boolean;
       hideEmpty?: boolean;
+      editableTitle?: boolean;
     },
   ) {
     const newRowHere = this._newRow && this._newRow.sectionKey === section.key;
     if (opts.hideEmpty && section.reminders.length === 0 && !newRowHere) return nothing;
     const rows = section.reminders;
-    return html`<section class=${classMap({ section: true, titled: Boolean(section.title) })}>
-      ${section.title
+    const sectionId = section.sectionId;
+    return html`<section
+      class=${classMap({ section: true, titled: Boolean(section.title) })}
+      data-section=${sectionId ?? ""}
+    >
+      ${opts.editableTitle && sectionId && section.list
+        ? html`<div class="section-head">
+            <input
+              class="section-title section-input"
+              .value=${section.title}
+              aria-label=${this.t("detail.section")}
+              @keydown=${(e: KeyboardEvent) => {
+                if (e.key === "Enter" && !e.isComposing) (e.target as HTMLInputElement).blur();
+              }}
+              @blur=${(e: Event) =>
+                this._renameSection(section.list!, sectionId, section.title, (e.target as HTMLInputElement))}
+            />
+            <button
+              class="section-add"
+              aria-label=${this.t("list.new_reminder")}
+              @click=${() => opts.addDefaults && this._startNewRow(opts.addDefaults)}
+            >
+              ${icon(mdiPlus)}
+            </button>
+          </div>`
+        : section.title
         ? html`<h3
             class="section-title"
             style=${styleMap(opts.sectionTitleColor ? { color: opts.sectionTitleColor } : {})}
@@ -815,12 +861,14 @@ export class ReminderApp extends LitElement {
     if (row.parentId) data.parent_id = row.parentId;
     if (row.due) data.due = row.due;
     if (row.flagged) data.flagged = true;
+    if (row.sectionId && !row.parentId) data.section_id = row.sectionId;
     return this._ws<Reminder>("reminder/create", data);
   }
 
   private async _newRowKey(e: KeyboardEvent, row: NewRow): Promise<void> {
     const input = e.target as HTMLInputElement;
     if (e.key === "Escape") {
+      input.value = "";
       this._newRow = null;
       return;
     }
@@ -879,6 +927,7 @@ export class ReminderApp extends LitElement {
         listId: r.list_id,
         parentId: r.parent_id,
         previousId: r.id,
+        sectionId: r.section_id,
         sectionKey: this._sectionKeyOf(r),
       });
     }
@@ -886,7 +935,15 @@ export class ReminderApp extends LitElement {
 
   private _sectionKeyOf(r: Reminder): string {
     const route = this._contentRoute;
-    if (route.kind === "list") return route.id;
+    if (route.kind === "list") {
+      const list = this._list(route.id);
+      if (!list) return route.id;
+      return (
+        listSections(list, listReminders(list, this._snapshot!, true)).find((s) =>
+          s.reminders.some((x) => x.id === r.id),
+        )?.key ?? route.id
+      );
+    }
     const sections = smartSections(route.kind === "smart" ? route.id : "all", this._snapshot!, this._clock, this.t);
     return sections.find((s) => s.reminders.some((x) => x.id === r.id))?.key ?? "";
   }
@@ -917,7 +974,9 @@ export class ReminderApp extends LitElement {
     }
     const current = this._snapshot?.reminders.find((r) => r.id === detail.id);
     if (current && result.listId !== current.list_id) {
-      await this._ws("reminder/move", { reminder_id: detail.id, list_id: result.listId });
+      const move: Record<string, unknown> = { reminder_id: detail.id, list_id: result.listId };
+      if (result.sectionId) move.section_id = result.sectionId;
+      await this._ws("reminder/move", move);
     }
   }
 
@@ -1010,23 +1069,73 @@ export class ReminderApp extends LitElement {
   }
 
   private async _drop(r: Reminder, y: number): Promise<void> {
-    // Siblings: same list and same parent, in their current visual order.
-    const wraps = [...this.renderRoot.querySelectorAll<HTMLElement>(".row-wrap[data-id]")].filter(
-      (el) => el.dataset.list === r.list_id && el.dataset.parent === (r.parent_id ?? "") && el.dataset.id !== r.id,
+    // Top-level reminders can move between sections; subtasks stay put.
+    let sectionEl: HTMLElement | undefined;
+    if (r.parent_id === null) {
+      const sectionEls = [...this.renderRoot.querySelectorAll<HTMLElement>("section[data-section]")];
+      sectionEl = sectionEls.find((el) => y < el.getBoundingClientRect().bottom) ?? sectionEls.at(-1);
+    }
+    const scope: ParentNode = sectionEl ?? this.renderRoot;
+    // Siblings: same list and parent, in their current visual order.
+    const siblings = [...scope.querySelectorAll<HTMLElement>(".row-wrap[data-id]")].filter(
+      (el) => el.dataset.list === r.list_id && el.dataset.parent === (r.parent_id ?? ""),
     );
     let previousId: string | null = null;
-    for (const el of wraps) {
+    let currentPrevious: string | null = null;
+    let seenSelf = false;
+    for (const el of siblings) {
+      if (el.dataset.id === r.id) {
+        seenSelf = true;
+        continue;
+      }
+      if (!seenSelf) currentPrevious = el.dataset.id!;
       const rect = el.getBoundingClientRect();
       if (y > rect.top + rect.height / 2) previousId = el.dataset.id!;
     }
-    const siblings = wraps.map((el) => el.dataset.id);
-    const currentIndex = this._snapshot!.reminders
-      .filter((x) => x.list_id === r.list_id && x.parent_id === r.parent_id)
-      .sort((a, b) => a.order - b.order)
-      .findIndex((x) => x.id === r.id);
-    const newIndex = previousId === null ? 0 : siblings.indexOf(previousId) + 1;
-    if (newIndex === currentIndex) return;
-    await this._ws("reminder/move", { reminder_id: r.id, previous_id: previousId });
+    const sectionId = sectionEl ? sectionEl.dataset.section || null : undefined;
+    const sectionChanged = sectionId !== undefined && sectionId !== (r.section_id ?? null);
+    if (!sectionChanged && seenSelf && previousId === currentPrevious) return;
+    const data: Record<string, unknown> = { reminder_id: r.id, previous_id: previousId };
+    if (sectionChanged) data.section_id = sectionId;
+    await this._ws("reminder/move", data);
+  }
+
+  // ------------------------------------------------------------------
+  // Sections
+  // ------------------------------------------------------------------
+
+  private async _startNewSection(): Promise<void> {
+    this._newSection = true;
+    await this.updateComplete;
+    const input = this.renderRoot.querySelector<HTMLInputElement>("input.new-section");
+    input?.focus();
+    input?.scrollIntoView({ block: "nearest" });
+  }
+
+  private async _createSection(list: ReminderList, value: string): Promise<void> {
+    this._newSection = false;
+    const name = value.trim();
+    if (name) await this._ws("section/create", { list_id: list.id, name });
+  }
+
+  private async _renameSection(
+    list: ReminderList,
+    sectionId: string,
+    current: string,
+    input: HTMLInputElement,
+  ): Promise<void> {
+    const name = input.value.trim();
+    if (name === current) return;
+    if (!name) {
+      // Clearing the name offers to delete the section, as in Apple's app.
+      input.value = current;
+      this._confirm = {
+        text: this.t("list.delete_section_confirm", { name: current }),
+        action: () => this._ws("section/delete", { list_id: list.id, section_id: sectionId }),
+      };
+      return;
+    }
+    await this._ws("section/update", { list_id: list.id, section_id: sectionId, name });
   }
 
   static styles = [tokens, appStyles];

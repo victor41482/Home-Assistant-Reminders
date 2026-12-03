@@ -360,6 +360,36 @@ export const appStyles = css`
     border-bottom: 0.5px solid var(--r-separator);
     cursor: default;
   }
+  .section-head {
+    display: flex;
+    align-items: center;
+    border-bottom: 0.5px solid var(--r-separator);
+  }
+  .section-head .section-title {
+    border-bottom: none;
+  }
+  .section-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: none;
+    color: var(--r-label);
+    font-family: inherit;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .section-input::placeholder {
+    color: var(--r-tertiary);
+  }
+  .section-add {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 40px;
+    color: var(--page-color, var(--r-accent));
+    font-size: 22px;
+  }
   .page-add {
     position: sticky;
     bottom: 0;

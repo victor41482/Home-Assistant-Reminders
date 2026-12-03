@@ -527,3 +527,61 @@ async def test_snooze_service_uses_configured_duration(
         DOMAIN, "snooze", {"reminder_id": reminder.id}, blocking=True
     )
     assert store.get_reminder(reminder.id).snoozed_until == local(2027, 1, 4, 7, 20)
+
+
+async def test_early_alert(
+    hass: HomeAssistant, setup: Any, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await setup()
+    store: ReminderStore = entry.runtime_data
+    events = async_capture_events(hass, EVENT_REMINDER_DUE)
+    store.async_create_reminder(
+        _inbox(store), "Møde", due=local(2027, 1, 4, 10, 0), early_alert=60
+    )
+    await hass.async_block_till_done()
+
+    await _advance(hass, freezer, local(2027, 1, 4, 8, 59))
+    assert events == []
+    await _advance(hass, freezer, local(2027, 1, 4, 9, 0))
+    assert [e.data["trigger"] for e in events] == ["early"]
+    await _advance(hass, freezer, local(2027, 1, 4, 10, 0))
+    assert [e.data["trigger"] for e in events] == ["early", "time"]
+    await _advance(hass, freezer, local(2027, 1, 4, 11, 0))
+    assert len(events) == 2
+
+
+async def test_early_alert_overtaken_on_startup(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """When both alerts were missed while stopped, only the real one fires."""
+    hass.config.language = "da"
+    await hass.config.async_set_time_zone(TZ_NAME)
+    freezer.move_to(local(2027, 1, 4, 12, 0))
+    hass_storage[STORAGE_KEY] = {
+        "version": STORAGE_VERSION,
+        "minor_version": STORAGE_MINOR_VERSION,
+        "key": STORAGE_KEY,
+        "data": {
+            "lists": [{"id": "l1", "name": "Liste"}],
+            "reminders": [
+                {
+                    "id": "r1",
+                    "list_id": "l1",
+                    "title": "Møde",
+                    "due": "2027-01-04T10:00:00+01:00",
+                    "early_alert": 30,
+                }
+            ],
+        },
+    }
+    events = async_capture_events(hass, EVENT_REMINDER_DUE)
+    entry = MockConfigEntry(domain=DOMAIN, options={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [e.data["trigger"] for e in events] == ["time"]
+    reminder = entry.runtime_data.get_reminder("r1")
+    assert reminder.early_alerted is not None
+    assert reminder.alerted is not None

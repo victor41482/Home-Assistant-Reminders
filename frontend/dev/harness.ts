@@ -56,6 +56,7 @@ const lists: ReminderList[] = [
   color,
   icon,
   order,
+  sections: [] as { id: string; name: string }[],
   created: iso(now),
   updated: iso(now),
 }));
@@ -77,6 +78,8 @@ function r(listId: string, title: string, extra: Partial<Reminder> = {}): Remind
     parent_id: null,
     recurrence: null,
     location_trigger: null,
+    section_id: null,
+    early_alert: null,
     completed: false,
     completed_at: null,
     snoozed_until: null,
@@ -100,6 +103,9 @@ const reminders: Reminder[] = [
   r("l2", "Fødselsdagsgave til mormor", { due: day(4), flagged: true, url: "https://example.com/gave" }),
   r("l3", "Forbered præsentation", { due: day(2), priority: "medium", tags: ["projekt", "q1"] }),
 ];
+lists[1].sections.push({ id: "s-frugt", name: "Frugt og grønt" });
+reminders.push(r("l1", "Bananer", { section_id: "s-frugt" }));
+reminders.push(r("l1", "Gulerødder", { section_id: "s-frugt" }));
 const parent = reminders.find((x) => x.title === "Forbered præsentation")!;
 reminders.push(r("l3", "Lav slides", { parent_id: parent.id }));
 reminders.push(r("l3", "Send til teamet", { parent_id: parent.id }));
@@ -137,9 +143,33 @@ const api: Record<string, (msg: any) => unknown> = {
     reminders.splice(i, 1);
     return null;
   },
-  "reminder/move": ({ reminder_id, list_id }) => {
-    if (list_id) find(reminder_id).list_id = list_id;
-    return find(reminder_id);
+  "reminder/move": ({ reminder_id, list_id, section_id, previous_id }) => {
+    const item = find(reminder_id);
+    if (list_id) Object.assign(item, { list_id, section_id: null });
+    if (section_id !== undefined) item.section_id = section_id;
+    const siblings = reminders
+      .filter((x) => x.list_id === item.list_id && x.parent_id === item.parent_id && x.id !== item.id)
+      .sort((a, b) => a.order - b.order);
+    const index = previous_id ? siblings.findIndex((x) => x.id === previous_id) + 1 : 0;
+    siblings.splice(index, 0, item);
+    siblings.forEach((x, i) => (x.order = i));
+    return item;
+  },
+  "section/create": ({ list_id, name }) => {
+    const section = { id: `s${++seq}`, name };
+    lists.find((l) => l.id === list_id)!.sections.push(section);
+    return section;
+  },
+  "section/update": ({ list_id, section_id, name }) => {
+    const section = lists.find((l) => l.id === list_id)!.sections.find((x) => x.id === section_id)!;
+    section.name = name;
+    return section;
+  },
+  "section/delete": ({ list_id, section_id }) => {
+    const list = lists.find((l) => l.id === list_id)!;
+    list.sections = list.sections.filter((x) => x.id !== section_id);
+    reminders.forEach((x) => x.section_id === section_id && (x.section_id = null));
+    return null;
   },
   "list/create": ({ name, color, icon }) => {
     const item = { id: `l${++seq}`, name, color, icon, order: lists.length, created: iso(now), updated: iso(now) };

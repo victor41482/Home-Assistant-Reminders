@@ -194,6 +194,15 @@
     },
     "naive_datetime": {
       "message": "Udsæt-tidspunktet skal have en tidszone."
+    },
+    "section_not_found": {
+      "message": "Sektionen {section_id} blev ikke fundet."
+    },
+    "subtask_section": {
+      "message": "Underopgaver følger deres overordnede påmindelses sektion."
+    },
+    "invalid_early_alert": {
+      "message": "Den tidlige påmindelse skal være mellem 1 minut og 4 uger."
     }
   },
   "options": {

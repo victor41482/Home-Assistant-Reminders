@@ -20,6 +20,7 @@ import type { Translate } from "../localize";
 import type { HomeAssistant } from "../types";
 import {
   icon,
+  mdiAlarm,
   mdiCalendarBlank,
   mdiChevronLeft,
   mdiChevronRight,
@@ -40,6 +41,8 @@ export interface DetailResult {
   delete?: boolean;
   /** Subtask titles to create with a new reminder. */
   subtasks?: string[];
+  /** Section in the new list when the reminder moves to another list. */
+  sectionId?: string | null;
 }
 
 interface Draft {
@@ -54,7 +57,12 @@ interface Draft {
   flagged: boolean;
   priority: Priority;
   listId: string;
+  sectionId: string | null;
+  earlyAlert: number | null;
 }
+
+/** Early reminder choices in minutes (as offered by Apple's app). */
+export const EARLY_ALERTS = [5, 15, 30, 60, 120, 1440, 2880, 10080];
 
 const DEFAULT_TIME = "09:00";
 
@@ -109,6 +117,8 @@ export class ReminderDetail extends LitElement {
       flagged: r.flagged ?? false,
       priority: r.priority ?? "none",
       listId: r.list_id ?? this.snapshot.lists[0]?.id ?? "",
+      sectionId: r.section_id ?? null,
+      earlyAlert: r.early_alert ?? null,
     };
     this._original = this._reminder ? { ...this._draft, tags: [...this._draft.tags] } : undefined;
     this._month = (this._draft.day ?? dayKey(this.clock.now, this.clock.timeZone)).slice(0, 7);
@@ -141,6 +151,8 @@ export class ReminderDetail extends LitElement {
       tags: d.tags,
       flagged: d.flagged,
       priority: d.priority,
+      early_alert: d.day ? d.earlyAlert : null,
+      section_id: d.sectionId,
     };
   }
 
@@ -162,6 +174,12 @@ export class ReminderDetail extends LitElement {
     const changes = Object.fromEntries(
       Object.entries(fields).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k])),
     );
+    if (d.listId !== this._original.listId) {
+      // The section belongs to the new list; it is sent with the move.
+      delete changes.section_id;
+      this._close({ listId: d.listId, changes, sectionId: d.sectionId });
+      return;
+    }
     this._close({ listId: d.listId, changes });
   }
 
@@ -242,7 +260,7 @@ export class ReminderDetail extends LitElement {
               (["none", "low", "medium", "high"] as Priority[]).map((p) => [p, this.t(`priority.${p}`)]),
               (v) => this._set("priority", v as Priority),
             )}
-            ${this._renderListRow()}
+            ${this._renderListRow()} ${this._renderSectionRow()}
           </div>
 
           ${this._renderSubtasks()}
@@ -390,6 +408,22 @@ export class ReminderDetail extends LitElement {
         mdiRepeat,
         "var(--r-gray)",
       )}
+      ${d.day
+        ? this._selectRow(
+            this.t("detail.early"),
+            String(d.earlyAlert ?? "none"),
+            [
+              ["none", this.t("early.none")],
+              ...EARLY_ALERTS.map((m): [string, string] => [String(m), this.t(`early.${m}`)]),
+              ...(d.earlyAlert && !EARLY_ALERTS.includes(d.earlyAlert)
+                ? [[String(d.earlyAlert), this.t("early.custom", { minutes: d.earlyAlert })] as [string, string]]
+                : []),
+            ],
+            (v) => this._set("earlyAlert", v === "none" ? null : Number(v)),
+            mdiAlarm,
+            "var(--r-red)",
+          )
+        : nothing}
     `;
   }
 
@@ -535,7 +569,8 @@ export class ReminderDetail extends LitElement {
         ? nothing
         : html`<select
             .value=${this._draft.listId}
-            @change=${(e: Event) => this._set("listId", (e.target as HTMLSelectElement).value)}
+            @change=${(e: Event) =>
+              (this._draft = { ...this._draft, listId: (e.target as HTMLSelectElement).value, sectionId: null })}
             aria-label=${this.t("detail.list")}
           >
             ${lists.map(
@@ -543,6 +578,17 @@ export class ReminderDetail extends LitElement {
             )}
           </select>`}
     </label>`;
+  }
+
+  private _renderSectionRow() {
+    const list = this.snapshot.lists.find((l) => l.id === this._draft.listId);
+    if (!list?.sections.length || this._reminder?.parent_id) return nothing;
+    return this._selectRow(
+      this.t("detail.section"),
+      this._draft.sectionId ?? "",
+      [["", this.t("detail.no_section")], ...list.sections.map((s): [string, string] => [s.id, s.name])],
+      (v) => this._set("sectionId", v || null),
+    );
   }
 
   private _color(list: ReminderList): string {
