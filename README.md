@@ -100,13 +100,15 @@ npm run watch   # genbygger ved ændringer
 
 ### Release
 
-Opret og push et tag `vX.Y.Z`. Release-workflowet bygger kortet, skriver
-versionen ind i `manifest.json`, pakker `ha_reminders.zip` og opretter en
-GitHub-release, som HACS installerer fra.
+Gå til **Actions → Release → Run workflow**, vælg branch (normalt `main`), og
+skriv versionen (fx `0.1.0`). Du kan også pushe et tag:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+Workflowet bygger kortet, skriver versionen ind i `manifest.json`, pakker
+`ha_reminders.zip` og opretter en GitHub-release, som HACS installerer fra.
 
 ## Licens
 
