@@ -20,6 +20,8 @@ def _load(name: str) -> dict:
 def _used_exception_keys() -> set[str]:
     keys: set[str] = set()
     for path in COMPONENT.glob("*.py"):
+        if path.name == "sensor.py":
+            continue  # Its translation keys name entities, not exceptions.
         text = path.read_text(encoding="utf-8")
         keys.update(re.findall(r'translation_key="([a-z_]+)"', text))
         keys.update(re.findall(r'ReminderValidationError\(\s*"([a-z_]+)"', text))
@@ -54,3 +56,11 @@ def test_languages_have_same_keys() -> None:
     english = keys(_load("translations/en.json"))
     assert keys(_load("translations/da.json")) == english
     assert keys(_load("strings.json")) == english
+
+
+@pytest.mark.parametrize("name", LANGUAGES)
+def test_sensor_names_exist(name: str) -> None:
+    from custom_components.ha_reminders.sensor import SENSORS
+
+    names = _load(name)["entity"]["sensor"]
+    assert {d.translation_key for d in SENSORS} == set(names)

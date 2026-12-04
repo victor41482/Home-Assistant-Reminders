@@ -49,6 +49,15 @@ add:
     parent_id:
       selector:
         text:
+    section:
+      example: "Frugt og grønt"
+      selector:
+        text:
+    early_alert:
+      example: "00:15:00"
+      selector:
+        duration:
+          enable_day: true
 complete:
   fields:
     reminder_id:

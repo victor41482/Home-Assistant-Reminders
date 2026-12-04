@@ -58,6 +58,14 @@
         "parent_id": {
           "name": "Parent reminder",
           "description": "ID of the reminder this is a subtask of."
+        },
+        "section": {
+          "name": "Section",
+          "description": "Section of the list, by name or id."
+        },
+        "early_alert": {
+          "name": "Early reminder",
+          "description": "Alert this long before the due time as well."
         }
       }
     },
@@ -228,5 +236,33 @@
   "common": {
     "action_complete": "Complete",
     "action_snooze": "Snooze"
+  },
+  "entity": {
+    "sensor": {
+      "today": {
+        "name": "Today",
+        "state_attributes": {
+          "reminders": {
+            "name": "Reminders"
+          }
+        }
+      },
+      "overdue": {
+        "name": "Overdue",
+        "state_attributes": {
+          "reminders": {
+            "name": "Reminders"
+          }
+        }
+      },
+      "flagged": {
+        "name": "Flagged",
+        "state_attributes": {
+          "reminders": {
+            "name": "Reminders"
+          }
+        }
+      }
+    }
   }
 }

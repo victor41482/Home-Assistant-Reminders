@@ -58,6 +58,14 @@
         "parent_id": {
           "name": "Overordnet påmindelse",
           "description": "ID på den påmindelse, som dette er en underopgave til."
+        },
+        "section": {
+          "name": "Sektion",
+          "description": "Sektion i listen, angivet med navn eller id."
+        },
+        "early_alert": {
+          "name": "Tidlig påmindelse",
+          "description": "Giv også besked så lang tid før forfaldstidspunktet."
         }
       }
     },
@@ -228,5 +236,33 @@
   "common": {
     "action_complete": "Fuldfør",
     "action_snooze": "Udsæt"
+  },
+  "entity": {
+    "sensor": {
+      "today": {
+        "name": "I dag",
+        "state_attributes": {
+          "reminders": {
+            "name": "Påmindelser"
+          }
+        }
+      },
+      "overdue": {
+        "name": "Forfaldne",
+        "state_attributes": {
+          "reminders": {
+            "name": "Påmindelser"
+          }
+        }
+      },
+      "flagged": {
+        "name": "Markeret",
+        "state_attributes": {
+          "reminders": {
+            "name": "Påmindelser"
+          }
+        }
+      }
+    }
   }
 }

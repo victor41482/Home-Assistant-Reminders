@@ -1,9 +1,32 @@
 {
   "services": {
-    "add": { "service": "mdi:plus-circle-outline" },
-    "complete": { "service": "mdi:check-circle-outline" },
-    "snooze": { "service": "mdi:alarm-snooze" },
-    "flag": { "service": "mdi:flag" },
-    "move": { "service": "mdi:folder-move-outline" }
+    "add": {
+      "service": "mdi:plus-circle-outline"
+    },
+    "complete": {
+      "service": "mdi:check-circle-outline"
+    },
+    "snooze": {
+      "service": "mdi:alarm-snooze"
+    },
+    "flag": {
+      "service": "mdi:flag"
+    },
+    "move": {
+      "service": "mdi:folder-move-outline"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "today": {
+        "default": "mdi:calendar-today"
+      },
+      "overdue": {
+        "default": "mdi:calendar-alert"
+      },
+      "flagged": {
+        "default": "mdi:flag"
+      }
+    }
   }
 }
