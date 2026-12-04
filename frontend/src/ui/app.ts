@@ -44,7 +44,7 @@ import {
 import "./list-editor";
 import type { ListEditorResult } from "./list-editor";
 import { appStyles } from "./app-styles";
-import { tokens } from "./styles";
+import { motion, reducedMotion, tokens } from "./styles";
 
 export type Route =
   | { kind: "home" }
@@ -80,6 +80,8 @@ const SPLIT_MIN_WIDTH = 720;
 const LINGER_MS = 1500;
 /** How long a delete can be undone. */
 const UNDO_MS = 5000;
+/** Matches --r-page-ms. */
+const PAGE_MS = 380;
 const LONG_PRESS_MS = 450;
 const SWIPE_OPEN = -152;
 
@@ -138,6 +140,11 @@ export class ReminderApp extends LitElement {
   @state() private _hiddenSmart: SmartListId[] = [];
 
   @state() private _dragListId: string | null = null;
+
+  /** The page sliding out while another slides in (one column only). */
+  @state() private _leaving: { route: Route; dir: "push" | "pop"; scroll: number } | null = null;
+
+  private _leaveTimer?: number;
 
   private _hiddenLoadedKey?: string;
 
@@ -296,6 +303,15 @@ export class ReminderApp extends LitElement {
   }
 
   private _navigate(route: Route): void {
+    const from = this._route;
+    // One column: slide like a navigation stack (list in from the right,
+    // back to the overview from the left).
+    if (!this._split && !reducedMotion() && (from.kind === "home") !== (route.kind === "home")) {
+      const current = this.renderRoot.querySelector<HTMLElement>("main.content:not(.leaving)");
+      window.clearTimeout(this._leaveTimer);
+      this._leaving = { route: from, dir: route.kind === "home" ? "pop" : "push", scroll: current?.scrollTop ?? 0 };
+      this._leaveTimer = window.setTimeout(() => (this._leaving = null), PAGE_MS);
+    }
     this._route = route;
     this._query = "";
     this._newRow = null;
@@ -323,12 +339,41 @@ export class ReminderApp extends LitElement {
         ${this._split
           ? html`<aside class="sidebar">${this._renderHome()}</aside>
               <main class="content">${this._renderContent(route)}</main>`
-          : route.kind === "home"
-            ? html`<main class="content home-only">${this._renderHome()}</main>`
-            : html`<main class="content">${this._renderContent(route)}</main>`}
+          : html`${this._renderLeaving()}
+            ${route.kind === "home"
+              ? html`<main class=${classMap(this._pageClasses(true))}>${this._renderHome()}</main>`
+              : html`<main class=${classMap(this._pageClasses(false))}>${this._renderContent(route)}</main>`}`}
         ${this._renderUndo()} ${this._renderOverlays()}
       </div>
     `;
+  }
+
+  private _pageClasses(home: boolean): Record<string, boolean> {
+    const dir = this._leaving?.dir;
+    return { content: true, "home-only": home, enter: Boolean(dir), push: dir === "push", pop: dir === "pop" };
+  }
+
+  private _renderLeaving() {
+    const leaving = this._leaving;
+    if (!leaving) return nothing;
+    const home = leaving.route.kind === "home";
+    return html`<main
+      class=${classMap({ content: true, "home-only": home, leaving: true, [leaving.dir]: true })}
+      aria-hidden="true"
+      inert
+    >
+      ${home ? this._renderHome() : this._renderContent(leaving.route)}
+    </main>`;
+  }
+
+  protected updated(): void {
+    // Keep the outgoing page where it was scrolled to while it slides out.
+    const leaving = this._leaving;
+    const el = leaving && this.renderRoot.querySelector<HTMLElement>("main.leaving");
+    if (el && el.dataset.scrolled !== "1") {
+      el.scrollTop = leaving.scroll;
+      el.dataset.scrolled = "1";
+    }
   }
 
   private _renderHome() {
@@ -1371,7 +1416,7 @@ export class ReminderApp extends LitElement {
     await this._ws("section/update", { list_id: list.id, section_id: sectionId, name });
   }
 
-  static styles = [tokens, appStyles];
+  static styles = [tokens, motion, appStyles];
 }
 
 declare global {

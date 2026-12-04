@@ -92,6 +92,65 @@ export const appStyles = css`
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
+  /* Navigation stack (one column) */
+  .content.enter,
+  .content.leaving {
+    background: var(--r-bg);
+    will-change: transform;
+  }
+  .content.leaving {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .content.push.enter {
+    position: relative;
+    z-index: 2;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.12);
+    animation: r-page-in var(--r-page-ms) var(--r-ease) both;
+  }
+  .content.push.leaving {
+    z-index: 1;
+    animation: r-page-under var(--r-page-ms) var(--r-ease) both;
+  }
+  .content.pop.enter {
+    position: relative;
+    z-index: 1;
+    animation: r-page-from-under var(--r-page-ms) var(--r-ease) both;
+  }
+  .content.pop.leaving {
+    z-index: 2;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.12);
+    animation: r-page-out var(--r-page-ms) var(--r-ease) both;
+  }
+  @keyframes r-page-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes r-page-out {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes r-page-under {
+    to {
+      transform: translateX(-30%);
+      filter: brightness(0.94);
+    }
+  }
+  @keyframes r-page-from-under {
+    from {
+      transform: translateX(-30%);
+      filter: brightness(0.94);
+    }
+  }
+  /* Edit mode and other parts that appear in place */
+  .tiles,
+  .home .group,
+  .home-bar {
+    animation: r-fade-in 0.2s ease both;
+  }
   .split .content {
     background: var(--r-card);
   }

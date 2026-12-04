@@ -48,7 +48,10 @@ import {
   mdiPound,
   mdiRepeat,
 } from "./icons";
-import { tokens } from "./styles";
+import { motion, reducedMotion, tokens } from "./styles";
+
+/** Matches --r-close-ms. */
+const CLOSE_MS = 240;
 
 export interface DetailResult {
   listId: string;
@@ -108,6 +111,9 @@ export class ReminderDetail extends LitElement {
 
   @state() private _newSubtasks: string[] = [];
 
+  /** The sheet is sliding down before it closes. */
+  @state() private _closing = false;
+
   /** The custom repeat editor is open. */
   @state() private _repeatOpen = false;
 
@@ -122,6 +128,7 @@ export class ReminderDetail extends LitElement {
   }
 
   private _init(): void {
+    this._closing = false;
     this._repeatOpen = false;
     const r = { ...(this.defaults ?? {}), ...(this._reminder ?? {}) } as Partial<Reminder>;
     const parts = r.due ? localParts(r.due, r.all_day ?? !r.due.includes("T"), this.clock.timeZone) : null;
@@ -157,7 +164,15 @@ export class ReminderDetail extends LitElement {
   // ------------------------------------------------------------------
 
   private _close(result: DetailResult | null): void {
-    this.dispatchEvent(new CustomEvent("detail-close", { detail: result }));
+    if (this._closing) return;
+    // Slide the sheet down first, as on iOS; the result is sent after that.
+    const send = () => this.dispatchEvent(new CustomEvent("detail-close", { detail: result }));
+    if (reducedMotion()) {
+      send();
+      return;
+    }
+    this._closing = true;
+    window.setTimeout(send, CLOSE_MS);
   }
 
   private _fields(d: Draft): Record<string, unknown> {
@@ -211,7 +226,7 @@ export class ReminderDetail extends LitElement {
     const d = this._draft;
     const isNew = !this._reminder;
     return html`<div
-      class=${classMap({ backdrop: true, dark: this.dark })}
+      class=${classMap({ backdrop: true, dark: this.dark, closing: this._closing })}
       @click=${() => this._close(null)}
       @keydown=${(e: KeyboardEvent) => e.key === "Escape" && this._close(null)}
     >
@@ -837,6 +852,7 @@ export class ReminderDetail extends LitElement {
 
   static styles = [
     tokens,
+    motion,
     css`
       .backdrop {
         position: fixed;
@@ -846,7 +862,6 @@ export class ReminderDetail extends LitElement {
         align-items: flex-end;
         justify-content: center;
         background: var(--r-backdrop);
-        animation: fade 0.2s ease;
       }
       .sheet {
         display: flex;
@@ -857,7 +872,6 @@ export class ReminderDetail extends LitElement {
         background: var(--r-sheet);
         border-radius: 12px 12px 0 0;
         overflow: hidden;
-        animation: rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
         font-size: 17px;
       }
       @media (min-width: 700px) and (min-height: 600px) {
@@ -867,17 +881,6 @@ export class ReminderDetail extends LitElement {
         .sheet {
           height: min(760px, calc(100% - 64px));
           border-radius: 14px;
-        }
-      }
-      @keyframes rise {
-        from {
-          transform: translateY(40%);
-          opacity: 0.4;
-        }
-      }
-      @keyframes fade {
-        from {
-          opacity: 0;
         }
       }
       .bar {
@@ -1262,6 +1265,26 @@ export class ReminderDetail extends LitElement {
       .delete {
         justify-content: center;
         color: var(--r-red);
+      }
+      .calendar,
+      .time-picker,
+      .segmented-row,
+      .interval-row,
+      .weekdays {
+        animation: r-expand 0.25s ease both;
+      }
+      .backdrop {
+        animation: r-dim-in var(--r-sheet-ms) ease both;
+      }
+      .sheet {
+        animation: r-sheet-up var(--r-sheet-ms) var(--r-ease) both;
+      }
+      .backdrop.closing {
+        animation: r-dim-out var(--r-close-ms) ease forwards;
+        pointer-events: none;
+      }
+      .closing .sheet {
+        animation: r-sheet-down var(--r-close-ms) var(--r-ease-in) forwards;
       }
     `,
   ];
