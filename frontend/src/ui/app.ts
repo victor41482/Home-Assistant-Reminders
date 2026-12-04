@@ -119,6 +119,9 @@ export class ReminderApp extends LitElement {
 
   @state() private _newRow: NewRow | null = null;
 
+  /** A row was being typed in when the empty area was pressed. */
+  private _fillWasEditing = false;
+
   @state() private _detail: { id?: string; defaults?: Partial<Reminder> } | null = null;
 
   @state() private _listEditor: { id?: string } | null = null;
@@ -658,9 +661,6 @@ export class ReminderApp extends LitElement {
     return html`<div class="page" style=${styleMap({ "--page-color": meta.color })}>
       ${this._renderPageHeader(id === "completed" ? nothing : menu)}
       <h1 class="page-title">${meta.title}</h1>
-      ${total === 0 && id !== "scheduled" && id !== "all"
-        ? html`<div class="empty">${id === "today" ? this.t("list.all_done") : this.t("list.empty")}</div>`
-        : nothing}
       <div class="sections">
         ${sections.map((section) =>
           this._renderSection(section, {
@@ -673,11 +673,49 @@ export class ReminderApp extends LitElement {
           }),
         )}
       </div>
+      ${this._renderTapToAdd(
+        id === "completed" || !defaultList
+          ? undefined
+          : () => {
+              const last = [...sections].reverse().find((s) => s.reminders.length > 0) ?? sections[0];
+              return last ? this._smartAddDefaults(id, last, defaultList) : undefined;
+            },
+        total === 0 && id !== "scheduled" && id !== "all" && !this._newRow
+          ? id === "today"
+            ? this.t("list.all_done")
+            : this.t("list.empty")
+          : "",
+        () => this._openCreate(this._smartCreateDefaults(id)),
+      )}
       ${id !== "completed" && defaultList
         ? html`<button class="page-add" @click=${() => this._openCreate(this._smartCreateDefaults(id))}>
             ${icon(mdiPlusCircle)} ${this.t("list.new_reminder")}
           </button>`
         : nothing}
+    </div>`;
+  }
+
+  /**
+   * The empty area below the reminders: a tap starts a new reminder at the
+   * end, like in Apple's app. A tap while typing only ends the typing.
+   */
+  private _renderTapToAdd(row: (() => NewRow | undefined) | undefined, emptyText: string, fallback?: () => void) {
+    return html`<div
+      class=${classMap({ "tap-add": true, disabled: !row })}
+      @pointerdown=${() => (this._fillWasEditing = Boolean(this._newRow || this._editingId))}
+      @click=${() => {
+        if (!row) return;
+        if (this._fillWasEditing || this._swiped) {
+          this._fillWasEditing = false;
+          this._swiped = null;
+          return;
+        }
+        const next = row();
+        if (next) this._startNewRow(next);
+        else fallback?.();
+      }}
+    >
+      ${emptyText ? html`<div class="empty">${emptyText}</div>` : nothing}
     </div>`;
   }
 
@@ -792,9 +830,17 @@ export class ReminderApp extends LitElement {
             </section>`
           : nothing}
       </div>
-      ${reminders.length === 0 && list.sections.length === 0 && !this._newRow
-        ? html`<div class="empty">${this.t("list.empty")}</div>`
-        : nothing}
+      ${this._renderTapToAdd(
+        () => {
+          const last = sections.at(-1);
+          return {
+            listId: list.id,
+            sectionKey: last?.key ?? list.id,
+            sectionId: last?.sectionId ?? null,
+          };
+        },
+        reminders.length === 0 && list.sections.length === 0 && !this._newRow ? this.t("list.empty") : "",
+      )}
       <button
         class="page-add"
         @click=${() => this._startNewRow({ listId: list.id, sectionKey: list.id })}
@@ -922,19 +968,27 @@ export class ReminderApp extends LitElement {
         >
           <span></span>
         </button>
-        <div class="row-body" @click=${() => this._startEditing(r)}>
+        <div
+          class="row-body"
+          @click=${() => this._startEditing(r)}
+          @focusout=${editing ? (e: FocusEvent) => this._editFocusOut(e, r) : undefined}
+        >
           <div class="row-title">
             ${priority ? html`<span class="priority" style=${styleMap({ color })}>${priority}</span>` : nothing}
             ${editing
               ? html`<input
                   class="inline-input"
                   .value=${r.title}
+                  enterkeyhint="next"
                   @keydown=${(e: KeyboardEvent) => this._editKey(e, r)}
-                  @blur=${(e: Event) => this._finishEditing(r, (e.target as HTMLInputElement).value)}
                 />`
               : html`<span class=${classMap({ "title-text": true, done })}>${r.title}</span>`}
           </div>
-          ${r.notes ? html`<div class="row-notes">${r.notes}</div>` : nothing}
+          ${editing
+            ? this._renderNotesInput(r.notes, (e) => this._editKey(e, r))
+            : r.notes
+              ? html`<div class="row-notes">${r.notes}</div>`
+              : nothing}
           ${r.url ? html`<a class="row-url" href=${r.url} target="_blank" rel="noreferrer" @click=${(e: Event) => e.stopPropagation()}>${r.url}</a>` : nothing}
           ${meta.length ? html`<div class="row-meta">${meta}</div>` : nothing}
           ${r.tags.length ? html`<div class="row-tags">${r.tags.map((tag) => html`<span>#${tag}</span>`)}</div>` : nothing}
@@ -959,16 +1013,50 @@ export class ReminderApp extends LitElement {
     return html`<div class=${classMap({ "row-wrap": true, subtask: Boolean(row.parentId) })}>
       <div class="row" style=${styleMap({ "--ring": this._color(list?.color ?? "#8E8E93") })}>
         <span class="check"><span></span></span>
-        <div class="row-body">
+        <div class="row-body" @focusout=${(e: FocusEvent) => this._newRowFocusOut(e, row)}>
           <input
             class="inline-input new"
             autofocus
+            enterkeyhint="next"
+            aria-label=${this.t("list.new_reminder")}
             @keydown=${(e: KeyboardEvent) => this._newRowKey(e, row)}
-            @blur=${(e: Event) => this._newRowBlur(e, row)}
           />
+          ${this._renderNotesInput("", (e) => this._newRowKey(e, row))}
         </div>
       </div>
     </div>`;
+  }
+
+  /** The grey "Add Note" line under a title that is being typed. */
+  private _renderNotesInput(value: string, keydown: (e: KeyboardEvent) => void) {
+    return html`<textarea
+      class="inline-notes"
+      rows=${Math.min(6, value.split("\n").length)}
+      .value=${value}
+      placeholder=${this.t("row.add_note")}
+      aria-label=${this.t("row.add_note")}
+      @keydown=${keydown}
+      @input=${(e: Event) => this._autosize(e.target as HTMLTextAreaElement)}
+    ></textarea>`;
+  }
+
+  private _autosize(area: HTMLTextAreaElement): void {
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight}px`;
+  }
+
+  /** Title and notes typed in a row (new or edited). */
+  private _rowValues(body: Element): { title: string; notes: string } {
+    const title = body.querySelector<HTMLInputElement>("input.inline-input")?.value ?? "";
+    const notes = body.querySelector<HTMLTextAreaElement>("textarea.inline-notes")?.value ?? "";
+    return { title: title.trim(), notes: notes.trim() };
+  }
+
+  private _clearRow(body: Element): void {
+    body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((el) => {
+      el.value = "";
+      el.style.height = "";
+    });
   }
 
   private _renderOverlays() {
@@ -1134,8 +1222,9 @@ export class ReminderApp extends LitElement {
     input?.scrollIntoView({ block: "nearest" });
   }
 
-  private async _createFromRow(row: NewRow, title: string): Promise<Reminder | undefined> {
+  private async _createFromRow(row: NewRow, title: string, notes = ""): Promise<Reminder | undefined> {
     const data: Record<string, unknown> = { list_id: row.listId, title };
+    if (notes) data.notes = notes;
     if (row.previousId !== undefined) data.previous_id = row.previousId;
     if (row.parentId) data.parent_id = row.parentId;
     if (row.due) data.due = row.due;
@@ -1145,21 +1234,28 @@ export class ReminderApp extends LitElement {
   }
 
   private async _newRowKey(e: KeyboardEvent, row: NewRow): Promise<void> {
-    const input = e.target as HTMLInputElement;
+    const field = e.target as HTMLInputElement | HTMLTextAreaElement;
+    const body = field.closest(".row-body")!;
     if (e.key === "Escape") {
-      input.value = "";
+      this._clearRow(body);
       this._newRow = null;
       return;
     }
-    if (e.key !== "Enter" || e.isComposing) return;
+    // Shift+Enter makes a new line in the note.
+    if (e.key !== "Enter" || e.isComposing || (e.shiftKey && field.tagName === "TEXTAREA")) return;
     e.preventDefault();
-    const title = input.value.trim();
+    const { title, notes } = this._rowValues(body);
     if (!title) {
+      // Enter in an empty note goes back to the title; an empty title ends.
+      if (field.tagName === "TEXTAREA") {
+        body.querySelector<HTMLInputElement>("input.inline-input")?.focus();
+        return;
+      }
       this._newRow = null;
       return;
     }
-    input.value = "";
-    const created = await this._createFromRow(row, title);
+    this._clearRow(body);
+    const created = await this._createFromRow(row, title, notes);
     if (created) {
       // Like Apple: Enter opens the next new row right below.
       this._newRow = { ...row, previousId: row.previousId === undefined ? undefined : created.id };
@@ -1167,10 +1263,14 @@ export class ReminderApp extends LitElement {
     }
   }
 
-  private async _newRowBlur(e: Event, row: NewRow): Promise<void> {
-    const title = (e.target as HTMLInputElement).value.trim();
+  /** Leaving the row (not just moving between title and note) saves it. */
+  private async _newRowFocusOut(e: FocusEvent, row: NewRow): Promise<void> {
+    const body = e.currentTarget as HTMLElement;
+    if (e.relatedTarget instanceof Node && body.contains(e.relatedTarget)) return;
+    const { title, notes } = this._rowValues(body);
+    this._clearRow(body);
     if (this._newRow === row) this._newRow = null;
-    if (title) await this._createFromRow(row, title);
+    if (title) await this._createFromRow(row, title, notes);
   }
 
   private async _startEditing(r: Reminder): Promise<void> {
@@ -1187,20 +1287,29 @@ export class ReminderApp extends LitElement {
     input?.setSelectionRange(input.value.length, input.value.length);
   }
 
-  private async _finishEditing(r: Reminder, value: string): Promise<void> {
+  private async _editFocusOut(e: FocusEvent, r: Reminder): Promise<void> {
+    const body = e.currentTarget as HTMLElement;
+    if (e.relatedTarget instanceof Node && body.contains(e.relatedTarget)) return;
+    const { title, notes } = this._rowValues(body);
     if (this._editingId === r.id) this._editingId = null;
-    const title = value.trim();
-    if (title && title !== r.title) await this._ws("reminder/update", { reminder_id: r.id, title });
+    const changes: Record<string, unknown> = {};
+    if (title && title !== r.title) changes.title = title;
+    if (notes !== r.notes.trim()) changes.notes = notes;
+    if (Object.keys(changes).length) await this._ws("reminder/update", { reminder_id: r.id, ...changes });
   }
 
   private _editKey(e: KeyboardEvent, r: Reminder): void {
-    const input = e.target as HTMLInputElement;
+    const field = e.target as HTMLInputElement | HTMLTextAreaElement;
+    const body = field.closest(".row-body")!;
     if (e.key === "Escape") {
-      input.value = r.title;
-      input.blur();
-    } else if (e.key === "Enter" && !e.isComposing) {
+      const title = body.querySelector<HTMLInputElement>("input.inline-input");
+      const notes = body.querySelector<HTMLTextAreaElement>("textarea.inline-notes");
+      if (title) title.value = r.title;
+      if (notes) notes.value = r.notes;
+      field.blur();
+    } else if (e.key === "Enter" && !e.isComposing && !(e.shiftKey && field.tagName === "TEXTAREA")) {
       e.preventDefault();
-      input.blur();
+      field.blur();
       // Enter on an existing reminder starts a new one below it.
       this._startNewRow({
         listId: r.list_id,
