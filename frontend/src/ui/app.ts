@@ -1235,7 +1235,11 @@ export class ReminderApp extends LitElement {
   };
 
   private _pointerDown(e: PointerEvent, r: Reminder, draggable: boolean): void {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("input, button, a")) return;
+    if (e.button !== 0) return;
+    // A swipe may start on the (i) button: on a phone it sits where the thumb
+    // starts a left swipe. A plain tap on it still opens the details.
+    const control = (e.target as HTMLElement).closest("input, button, a");
+    if (control && !control.classList.contains("info")) return;
     const rowEl = e.currentTarget as HTMLElement;
     const wrap = rowEl.parentElement as HTMLElement;
     const startX = e.clientX;
