@@ -31,5 +31,7 @@ export interface LovelaceCardConfig {
   layout?: "auto" | "single" | "split";
   /** Hide the lists overview and only show the start list. */
   hide_lists?: boolean;
+  /** Fill the whole view without a card frame (panel view / own dashboard). */
+  full_page?: boolean;
   [key: string]: unknown;
 }

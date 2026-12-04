@@ -17,7 +17,12 @@ from .store import ReminderStore
 from .websocket_api import async_setup_websocket_api
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS: list[Platform] = [Platform.CALENDAR, Platform.SENSOR, Platform.TODO]
+PLATFORMS: list[Platform] = [
+    Platform.CALENDAR,
+    Platform.SENSOR,
+    Platform.TEXT,
+    Platform.TODO,
+]
 
 type HaRemindersConfigEntry = ConfigEntry[ReminderStore]
 

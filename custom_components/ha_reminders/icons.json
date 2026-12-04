@@ -27,6 +27,11 @@
       "flagged": {
         "default": "mdi:flag"
       }
+    },
+    "text": {
+      "add": {
+        "default": "mdi:plus-circle-outline"
+      }
     }
   }
 }

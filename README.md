@@ -217,6 +217,53 @@ Kortet ligner Påmindelser-appen på iPhone og iPad:
 - Følger Home Assistants lyse og mørke tema. Store trykflader, så det fungerer
   på en vægskærm i køkkenet.
 
+### Dashboards: hele appen og små kort
+
+**En hel dashboard til appen.** Opret et nyt dashboard under *Indstillinger →
+Dashboards → Tilføj dashboard → Nyt dashboard fra bunden*. Åbn ⋮ → *Rediger
+dashboard* → ⋮ → *Rå konfigurationseditor*, erstat alt med
+
+```yaml
+strategy:
+  type: custom:ha-reminders
+```
+
+og gem. Dashboardet viser nu appen på hele siden og holder sig selv opdateret.
+`start`, `layout` og `hide_lists` kan sættes under `strategy:` som på kortet.
+Vil du hellere bygge det selv, så brug visningstypen *Panel* med kortet
+`custom:ha-reminders-card` og `full_page: true`.
+
+**Små kort til dine daglige sider.** Begge findes i kortvælgeren og har en
+visuel editor.
+
+*Påmindelser – liste* viser en liste eller en smart liste som et lille kort,
+ligesom widgetten på iPhone. Sæt kryds ved cirklen, og skriv nye påmindelser
+i feltet nederst. Et tryk på overskriften åbner listen i appen.
+
+```yaml
+type: custom:ha-reminders-list-card
+entity: todo.indkob      # eller list: today / scheduled / all / flagged
+max_items: 6             # valgfri
+show_add: true           # valgfri: feltet "Ny påmindelse"
+```
+
+*Påmindelser – hurtig tilføj* er et felt til at skrive på en liste, fx
+indkøbslisten i køkkenet. Tidligere varer fra listen vises som genveje; et tryk
+sætter varen på listen igen, i den samme sektion.
+
+```yaml
+type: custom:ha-reminders-add-card
+entity: todo.indkob
+suggestions: true        # valgfri: vis tidligere varer
+max_suggestions: 8       # valgfri
+```
+
+**Tilføj-entiteter.** Hver liste har også en tekst-entitet, fx
+`text.tilfoj_til_indkob`. Det, du skriver, bliver en påmindelse på listen, og
+feltet tømmes igen. Den kan bruges i almindelige kort, i mobilappens widgets og
+i automationer (`text.set_value`). Dato og tid forstås som i Assist:
+*Mælk i morgen kl 8*.
+
 ### Sidepanelet
 
 Integrationen tilføjer også **Påmindelser** i Home Assistants sidepanel: den

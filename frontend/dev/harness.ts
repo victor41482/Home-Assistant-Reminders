@@ -17,6 +17,9 @@ customElements.define(
   class extends HTMLElement {
     connectedCallback() {
       this.style.display = "block";
+      this.style.background = "var(--ha-card-background, var(--card-background-color, #fff))";
+      this.style.borderRadius = "var(--ha-card-border-radius, 12px)";
+      this.style.border = "1px solid var(--divider-color, #e0e0e0)";
     }
   },
 );
@@ -99,6 +102,10 @@ const reminders: Reminder[] = [
   r("l1", "Mælk"),
   r("l1", "Rugbrød", { priority: "low" }),
   r("l1", "Æg", { completed: true, completed_at: iso(now) }),
+  r("l1", "Smør", { completed: true, completed_at: iso(new Date(now.getTime() - 3_600_000)) }),
+  r("l1", "Havregryn", { completed: true, completed_at: iso(new Date(now.getTime() - 7_200_000)) }),
+  r("l1", "Toiletpapir", { completed: true, completed_at: iso(new Date(now.getTime() - 9_000_000)) }),
+  r("l1", "Bananer", { completed: true, completed_at: iso(new Date(now.getTime() - 86_400_000)) }),
   r("l1", "Kaffe"),
   r("l2", "Fødselsdagsgave til mormor", { due: day(4), flagged: true, url: "https://example.com/gave" }),
   r("l3", "Forbered præsentation", { due: day(2), priority: "medium", tags: ["projekt", "q1"] }),
@@ -190,6 +197,10 @@ const api: Record<string, (msg: any) => unknown> = {
   },
 };
 
+const todoStates = lists.map((l) => [
+  `todo.${l.name.toLowerCase().replace("ø", "o").replace("å", "a")}`,
+  { entity_id: "", state: "0", attributes: { friendly_name: l.name, list_id: l.id } },
+]);
 const states = Object.fromEntries(
   [
     ["zone.home", "Hjem"],
@@ -198,6 +209,7 @@ const states = Object.fromEntries(
     ["person.bo", "Bo"],
   ].map(([entity_id, name]) => [entity_id, { entity_id, state: "0", attributes: { friendly_name: name } }]),
 );
+for (const [id, value] of todoStates) states[id as string] = { ...(value as any), entity_id: id };
 
 const lang = params.get("lang") ?? "da";
 const hass = {
@@ -244,4 +256,26 @@ if (params.get("panel") === "1") {
   panel.hass = hass;
   panel.narrow = params.get("narrow") === "1";
   host.appendChild(panel);
+}
+
+// ?widgets=1 shows the small cards as on a daily dashboard.
+if (params.get("widgets") === "1") {
+  host.innerHTML = "";
+  host.style.height = "auto";
+  host.style.display = "flex";
+  host.style.flexDirection = "column";
+  host.style.gap = "12px";
+  host.style.padding = "12px";
+  host.style.boxSizing = "border-box";
+  const configs = [
+    { type: "custom:ha-reminders-add-card", entity: "todo.indkob" },
+    { type: "custom:ha-reminders-list-card", entity: "todo.indkob", max_items: 4 },
+    { type: "custom:ha-reminders-list-card", list: "today" },
+  ];
+  for (const config of configs) {
+    const el = document.createElement(config.type.replace("custom:", "")) as any;
+    el.setConfig(config);
+    el.hass = hass;
+    host.appendChild(el);
+  }
 }

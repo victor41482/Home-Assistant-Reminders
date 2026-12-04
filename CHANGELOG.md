@@ -10,12 +10,23 @@
   ny rækkefølge.
 - Hurtigvalg for dato: I dag, I morgen, Weekend og Næste uge.
 - Visuel editor til kortets indstillinger.
+- Overgange som på iPhone: lister glider ind og ud, ark glider op og ned.
+
+### Dashboards
+- Nyt kort *Påmindelser – liste*: en liste eller smart liste som lille kort,
+  hvor man kan sætte kryds og tilføje.
+- Nyt kort *Påmindelser – hurtig tilføj*: skriv på fx indkøbslisten, med
+  tidligere varer som genveje.
+- Dashboard-strategien `custom:ha-reminders` giver et helt dashboard med appen
+  på hele siden. Kortet har også `full_page` til visningstypen Panel.
 
 ### Entiteter og tjenester
 - Sensorerne *I dag*, *Forfaldne* og *Markeret* tæller åbne påmindelser og
   viser dem i attributten `reminders`.
 - En kalender pr. liste med påmindelser og kommende gentagelser.
 - `ha_reminders.add` kan nu sætte sektion og tidlig påmindelse.
+- En tekst-entitet pr. liste (*Tilføj til Indkøb*): det, der skrives, bliver
+  en påmindelse på listen.
 
 ## 0.1.0
 
