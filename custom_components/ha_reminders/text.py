@@ -13,9 +13,10 @@ from __future__ import annotations
 from contextlib import suppress
 
 from homeassistant.components.text import TextEntity, TextMode
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from . import HaRemindersConfigEntry
@@ -26,6 +27,9 @@ from .store import ReminderStore
 PARALLEL_UPDATES = 0
 
 MAX_LENGTH = 255
+# The added text is shown briefly, then the field empties. The state must
+# change, or Home Assistant's text field keeps the typed text.
+CLEAR_AFTER = 1.0
 
 
 async def async_setup_entry(
@@ -79,6 +83,7 @@ class ReminderAddTextEntity(TextEntity):
         """Initialize the entity."""
         self._store = store
         self._list_id = list_id
+        self._clear: CALLBACK_TYPE | None = None
         self._attr_unique_id = _unique_id(entry, list_id)
         self._refresh()
 
@@ -113,7 +118,22 @@ class ReminderAddTextEntity(TextEntity):
         if not text:
             return
         parsed = parse_reminder(text, dt_util.now())
-        self._store.async_create_reminder(
-            self._list_id, parsed.title or text, due=parsed.due
-        )
+        title = parsed.title or text
+        self._store.async_create_reminder(self._list_id, title, due=parsed.due)
+        self._attr_native_value = title
         self.async_write_ha_state()
+        if self._clear:
+            self._clear()
+        self._clear = async_call_later(self.hass, CLEAR_AFTER, self._async_clear)
+
+    @callback
+    def _async_clear(self, _now: object) -> None:
+        self._clear = None
+        self._attr_native_value = ""
+        self.async_write_ha_state()
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Cancel a pending clear."""
+        if self._clear:
+            self._clear()
+            self._clear = None

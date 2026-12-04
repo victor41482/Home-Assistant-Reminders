@@ -114,12 +114,16 @@ export class WidgetBase<C extends WidgetConfig> extends LitElement {
   protected get _target(): Target | undefined {
     const config = this._config;
     const lists = this._sortedLists;
-    const fromEntity = config?.entity ? this.hass?.states[config.entity]?.attributes.list_id : undefined;
-    const wanted = (fromEntity as string | undefined) ?? config?.list;
+    let wanted = config?.list;
+    if (config?.entity) {
+      // A renamed or deleted list entity must not silently pick another list.
+      const fromEntity = this.hass?.states[config.entity]?.attributes.list_id as string | undefined;
+      if (!fromEntity) return undefined;
+      wanted = fromEntity;
+    }
     if (wanted && (SMART_LISTS as string[]).includes(wanted)) return { kind: "smart", id: wanted as SmartListId };
-    const list = wanted
-      ? lists.find((l) => l.id === wanted || l.name.toLocaleLowerCase() === wanted.toLocaleLowerCase())
-      : lists[0];
+    const name = wanted?.toLocaleLowerCase();
+    const list = wanted ? lists.find((l) => l.id === wanted || l.name.toLocaleLowerCase() === name) : lists[0];
     return list ? { kind: "list", list } : undefined;
   }
 

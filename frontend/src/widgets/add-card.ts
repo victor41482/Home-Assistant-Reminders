@@ -72,6 +72,7 @@ export class HaRemindersAddCard extends WidgetBase<AddCardConfig> {
       schema: [
         { name: "entity", selector: { entity: { domain: "todo", integration: "ha_reminders" } } },
         { name: "title", selector: { text: {} } },
+        { name: "open_path", selector: { text: {} } },
         { name: "suggestions", default: true, selector: { boolean: {} } },
         { name: "max_suggestions", selector: { number: { min: 1, max: 30, mode: "box" } } },
       ],
@@ -85,8 +86,9 @@ export class HaRemindersAddCard extends WidgetBase<AddCardConfig> {
 
   private get _list(): ReminderList | undefined {
     const target = this._target;
+    if (!target) return undefined;
     // A smart list has no place to add to; use the first list.
-    return target?.kind === "list" ? target.list : this._sortedLists[0];
+    return target.kind === "list" ? target.list : this._sortedLists[0];
   }
 
   protected render() {

@@ -191,5 +191,7 @@
   "widget.added": "{title} er tilføjet",
   "widget.earlier": "Tidligere",
   "editor.full_page": "Fuld side",
-  "editor.full_page_help": "Fylder hele visningen uden kortramme. Brug visningstypen Panel."
+  "editor.full_page_help": "Fylder hele visningen uden kortramme. Brug visningstypen Panel.",
+  "widget.open_path": "Åbn ved tryk",
+  "widget.open_path_help": "Valgfri sti, fx /lovelace-paamindelser. Standard er sidepanelet."
 }

@@ -67,6 +67,7 @@ export class HaRemindersListCard extends WidgetBase<ListCardConfig> {
           },
         },
         { name: "title", selector: { text: {} } },
+        { name: "open_path", selector: { text: {} } },
         { name: "max_items", selector: { number: { min: 1, max: 30, mode: "box" } } },
         { name: "show_add", default: true, selector: { boolean: {} } },
       ],

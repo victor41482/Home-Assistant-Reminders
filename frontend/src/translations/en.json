@@ -191,5 +191,7 @@
   "widget.added": "{title} added",
   "widget.earlier": "Earlier",
   "editor.full_page": "Full page",
-  "editor.full_page_help": "Fills the whole view without a card frame. Use the Panel view type."
+  "editor.full_page_help": "Fills the whole view without a card frame. Use the Panel view type.",
+  "widget.open_path": "Open on tap",
+  "widget.open_path_help": "Optional path, e.g. /lovelace-reminders. Defaults to the sidebar panel."
 }

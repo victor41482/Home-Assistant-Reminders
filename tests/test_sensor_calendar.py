@@ -120,7 +120,9 @@ async def test_calendar_follows_lists(
     assert hass.states.get("calendar.arbejde") is None
 
 
-async def test_add_text_entities(hass: HomeAssistant, store: ReminderStore) -> None:
+async def test_add_text_entities(
+    hass: HomeAssistant, store: ReminderStore, freezer: FrozenDateTimeFactory
+) -> None:
     """Typing into "Tilføj til Indkøb" adds a reminder and clears the field."""
     groceries = store.lists()[1].id
     state = hass.states.get("text.tilfoj_til_indkob")
@@ -137,6 +139,9 @@ async def test_add_text_entities(hass: HomeAssistant, store: ReminderStore) -> N
     added = store.reminders(groceries)[-1]
     assert added.title == "Mælk"
     assert added.due == local(2027, 1, 5, 8, 0)
+    # The added title is shown for a moment, then the field is empty again.
+    assert hass.states.get("text.tilfoj_til_indkob").state == "Mælk"
+    await _advance(hass, freezer, dt_util.now() + timedelta(seconds=2))
     assert hass.states.get("text.tilfoj_til_indkob").state == ""
 
     # Empty text does nothing.

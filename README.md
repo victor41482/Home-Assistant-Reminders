@@ -245,7 +245,11 @@ type: custom:ha-reminders-list-card
 entity: todo.indkob      # eller list: today / scheduled / all / flagged
 max_items: 6             # valgfri
 show_add: true           # valgfri: feltet "Ny påmindelse"
+open_path: /lovelace-paamindelser/reminders  # valgfri: hvor et tryk på overskriften fører hen
 ```
+
+Et tryk på overskriften åbner som standard sidepanelet (`/ha-reminders`). Har
+du slået sidepanelet fra, så sæt `open_path` til dit eget dashboard.
 
 *Påmindelser – hurtig tilføj* er et felt til at skrive på en liste, fx
 indkøbslisten i køkkenet. Tidligere varer fra listen vises som genveje; et tryk
@@ -260,7 +264,7 @@ max_suggestions: 8       # valgfri
 
 **Tilføj-entiteter.** Hver liste har også en tekst-entitet, fx
 `text.tilfoj_til_indkob`. Det, du skriver, bliver en påmindelse på listen, og
-feltet tømmes igen. Den kan bruges i almindelige kort, i mobilappens widgets og
+feltet tømmes igen efter et øjeblik. Den kan bruges i almindelige kort, i mobilappens widgets og
 i automationer (`text.set_value`). Dato og tid forstås som i Assist:
 *Mælk i morgen kl 8*.
 
