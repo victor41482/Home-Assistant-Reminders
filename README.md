@@ -68,6 +68,25 @@ Du kan se og redigere dem under **To-do-lister** i sidepanelet, bruge dem i
 automationer og stemmestyring, og tilstanden er antallet af åbne påmindelser.
 Underopgaver vises kun i kortet.
 
+### Sensorer og kalendere
+
+Integrationen laver tre sensorer, der tæller åbne påmindelser:
+
+| Sensor | Tæller |
+| ------ | ------ |
+| `sensor.i_dag` | Forfaldne i dag og tidligere (samme som "I dag" i kortet) |
+| `sensor.forfaldne` | Overskredne – heldagspåmindelser fra i går og tidspunkter, der er passeret |
+| `sensor.markeret` | Markerede påmindelser |
+
+Attributten `reminders` giver titel, liste og dato for hver påmindelse, så du
+kan vise dem i et Markdown-kort eller læse dem op. Sensorerne opdateres ved
+midnat og når et tidspunkt passeres. Attributten gemmes ikke i historikken.
+
+Hver liste bliver også en kalender (fx `calendar.pamindelser`). Påmindelser med
+dato vises som heldagsbegivenheder, og påmindelser med tidspunkt varer 30
+minutter. Gentagne påmindelser vises med alle kommende gentagelser. Kun åbne
+påmindelser vises.
+
 ### Tjenester
 
 | Tjeneste | Beskrivelse |
@@ -86,6 +105,9 @@ data:
   title: Køb mælk
   list: Indkøb
   due_datetime: "2027-01-05 17:00:00"
+  section: Mejeri          # valgfri sektion i listen (navn eller ID)
+  early_alert:             # valgfri tidlig påmindelse før tidspunktet
+    minutes: 15
 ```
 
 Tjenesterne returnerer påmindelsen som svar, så du kan bruge dens `id` i

@@ -175,3 +175,25 @@ def test_snooze_default_is_one_hour() -> None:
     from custom_components.ha_reminders.services import DEFAULT_SNOOZE
 
     assert timedelta(hours=1) == DEFAULT_SNOOZE
+
+
+async def test_add_with_section_and_early_alert(
+    hass: HomeAssistant, store: ReminderStore
+) -> None:
+    groceries = store.lists()[1].id
+    section = store.async_create_section(groceries, "Frugt og grønt")
+    result = await _call(
+        hass,
+        "add",
+        title="Bananer",
+        list="Indkøb",
+        section="frugt og grønt",
+        due_datetime="2027-02-01 09:30:00",
+        early_alert={"minutes": 15},
+    )
+    assert result["reminder"]["section_id"] == section.id
+    assert result["reminder"]["early_alert"] == 15
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "add", title="X", list="Indkøb", section="Mejeri")
+    assert err.value.translation_key == "section_not_found"

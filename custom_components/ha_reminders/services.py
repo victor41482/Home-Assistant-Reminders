@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 import probatio
 
 from .const import CONF_SNOOZE_MINUTES, DOMAIN
-from .errors import ListNotFoundError
+from .errors import ListNotFoundError, ReminderValidationError
 from .models import Due, Priority
 from .store import ReminderStore
 
@@ -45,6 +45,8 @@ ATTR_PREVIOUS_ID: Final = "previous_id"
 ATTR_COMPLETED: Final = "completed"
 ATTR_DURATION: Final = "duration"
 ATTR_UNTIL: Final = "until"
+ATTR_SECTION: Final = "section"
+ATTR_EARLY_ALERT: Final = "early_alert"
 
 DEFAULT_SNOOZE: Final = timedelta(hours=1)
 
@@ -61,6 +63,8 @@ ADD_SCHEMA = probatio.Schema(
         probatio.Optional(ATTR_URL): cv.string,
         probatio.Optional(ATTR_RECURRENCE): cv.string,
         probatio.Optional(ATTR_PARENT_ID): cv.string,
+        probatio.Optional(ATTR_SECTION): cv.string,
+        probatio.Optional(ATTR_EARLY_ALERT): cv.positive_time_period,
     }
 )
 COMPLETE_SCHEMA = probatio.Schema(
@@ -121,6 +125,21 @@ def resolve_list(hass: HomeAssistant, store: ReminderStore, value: str) -> str:
     raise ListNotFoundError(value)
 
 
+def resolve_section(store: ReminderStore, list_id: str, value: str) -> str:
+    """Resolve a section of a list given as id or name (case-insensitive)."""
+    sections = store.get_list(list_id).sections
+    for item in sections:
+        if item.id == value:
+            return item.id
+    wanted = value.strip().casefold()
+    for item in sections:
+        if item.name.casefold() == wanted:
+            return item.id
+    raise ReminderValidationError(
+        "section_not_found", f"Section {value} not found", section_id=value
+    )
+
+
 def _snooze_default(hass: HomeAssistant) -> timedelta:
     """Return the configured snooze duration (same as the Snooze button)."""
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
@@ -171,6 +190,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
             tags=data.get(ATTR_TAGS, ()),
             url=data.get(ATTR_URL),
             recurrence=data.get(ATTR_RECURRENCE),
+            section_id=(
+                resolve_section(store, list_id, data[ATTR_SECTION])
+                if ATTR_SECTION in data
+                else None
+            ),
+            early_alert=(
+                int(data[ATTR_EARLY_ALERT].total_seconds() // 60)
+                if ATTR_EARLY_ALERT in data
+                else None
+            ),
         )
         return {"reminder": reminder.to_dict()}
 
