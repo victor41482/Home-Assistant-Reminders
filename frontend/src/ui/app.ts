@@ -1,0 +1,1148 @@
+import { LitElement, type PropertyValues, html, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { classMap } from "lit/directives/class-map.js";
+import { repeat } from "lit/directives/repeat.js";
+import { styleMap } from "lit/directives/style-map.js";
+
+import { displayColor } from "../data/colors";
+import { type Clock, dayKey, formatDue, formatTime, isOverdue } from "../data/dates";
+import type { Reminder, ReminderList, Snapshot } from "../data/model";
+import {
+  SMART_LISTS,
+  type Section,
+  type SmartListId,
+  listCount,
+  listReminders,
+  listSections,
+  search,
+  smartCount,
+  smartSections,
+} from "../data/smart";
+import { type Translate, translator, uiLanguage } from "../localize";
+import type { HomeAssistant } from "../types";
+import "./detail-sheet";
+import type { DetailResult } from "./detail-sheet";
+import {
+  icon,
+  mdiCalendarBlank,
+  mdiCalendarToday,
+  mdiCheck,
+  mdiChevronLeft,
+  mdiChevronRight,
+  mdiDelete,
+  mdiDotsHorizontal,
+  mdiFlag,
+  mdiInformationOutline,
+  mdiMagnify,
+  mdiMapMarker,
+  mdiPlus,
+  mdiPlusCircle,
+  mdiRepeat,
+  mdiTrayFull,
+} from "./icons";
+import "./list-editor";
+import type { ListEditorResult } from "./list-editor";
+import { appStyles } from "./app-styles";
+import { tokens } from "./styles";
+
+export type Route =
+  | { kind: "home" }
+  | { kind: "smart"; id: SmartListId }
+  | { kind: "list"; id: string };
+
+export interface AppConfig {
+  start?: string;
+  layout?: "auto" | "single" | "split";
+  hide_lists?: boolean;
+}
+
+interface NewRow {
+  listId: string;
+  /** Insert after this reminder; undefined appends. */
+  previousId?: string | null;
+  parentId?: string | null;
+  due?: string | null;
+  flagged?: boolean;
+  /** List section the reminder is created in. */
+  sectionId?: string | null;
+  /** Section the row is shown in. */
+  sectionKey: string;
+}
+
+interface SmartMeta {
+  title: string;
+  color: string;
+  icon: string;
+}
+
+const SPLIT_MIN_WIDTH = 720;
+const LINGER_MS = 1500;
+const LONG_PRESS_MS = 450;
+const SWIPE_OPEN = -152;
+
+@customElement("ha-reminders-app")
+export class ReminderApp extends LitElement {
+  @property({ attribute: false }) public hass?: HomeAssistant;
+
+  @property({ attribute: false }) public config: AppConfig = {};
+
+  /** True when used as a full-height sidebar panel. */
+  @property({ type: Boolean, reflect: true }) public panel = false;
+
+  @state() private _snapshot?: Snapshot;
+
+  @state() private _status: "connecting" | "ready" | "not_set_up" = "connecting";
+
+  @state() private _route: Route = { kind: "home" };
+
+  @state() private _wide = false;
+
+  @state() private _query = "";
+
+  @state() private _showCompleted: Record<string, boolean> = {};
+
+  @state() private _lingering = new Set<string>();
+
+  @state() private _editingId: string | null = null;
+
+  @state() private _newRow: NewRow | null = null;
+
+  @state() private _detail: { id?: string; defaults?: Partial<Reminder> } | null = null;
+
+  @state() private _listEditor: { id?: string } | null = null;
+
+  @state() private _menu = false;
+
+  @state() private _newSection = false;
+
+  @state() private _confirm: { text: string; action: () => void } | null = null;
+
+  @state() private _swiped: string | null = null;
+
+  @state() private _dragId: string | null = null;
+
+  private _unsubscribe?: Promise<() => Promise<void>>;
+
+  private _resize?: ResizeObserver;
+
+  private _now = new Date();
+
+  private _tick?: number;
+
+  private _startApplied = false;
+
+  // ------------------------------------------------------------------
+  // Lifecycle and data
+  // ------------------------------------------------------------------
+
+  public connectedCallback(): void {
+    super.connectedCallback();
+    this._subscribe();
+    this._resize = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0;
+      const wide = width >= SPLIT_MIN_WIDTH;
+      if (wide !== this._wide) this._wide = wide;
+    });
+    this._resize.observe(this);
+    // Refresh relative dates ("I dag") once a minute.
+    this._tick = window.setInterval(() => {
+      this._now = new Date();
+      this.requestUpdate();
+    }, 60_000);
+  }
+
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._resize?.disconnect();
+    window.clearInterval(this._tick);
+    const unsub = this._unsubscribe;
+    this._unsubscribe = undefined;
+    unsub?.then((fn) => fn()).catch(() => undefined);
+  }
+
+  protected willUpdate(changed: PropertyValues): void {
+    if (changed.has("hass") && !this._unsubscribe) this._subscribe();
+  }
+
+  private _subscribe(): void {
+    if (!this.hass || this._unsubscribe || !this.isConnected) return;
+    this._unsubscribe = this.hass.connection.subscribeMessage<Snapshot>(
+      (snapshot) => {
+        this._snapshot = snapshot;
+        this._status = "ready";
+        this._applyStart();
+      },
+      { type: "ha_reminders/subscribe" },
+    );
+    this._unsubscribe.catch(() => {
+      this._status = "not_set_up";
+      this._unsubscribe = undefined;
+    });
+  }
+
+  private _applyStart(): void {
+    if (this._startApplied || !this._snapshot) return;
+    this._startApplied = true;
+    // Without the overview there must be a list to show.
+    const start = this.config.start ?? (this.config.hide_lists ? "today" : undefined);
+    if (start && (SMART_LISTS as string[]).includes(start)) {
+      this._route = { kind: "smart", id: start as SmartListId };
+      return;
+    }
+    if (start) {
+      const list = this._snapshot.lists.find(
+        (l) => l.id === start || l.name.toLocaleLowerCase() === start.toLocaleLowerCase(),
+      );
+      if (list) this._route = { kind: "list", id: list.id };
+    }
+  }
+
+  private async _ws<T = unknown>(type: string, data: Record<string, unknown> = {}): Promise<T | undefined> {
+    try {
+      return await this.hass!.callWS<T>({ type: `ha_reminders/${type}`, ...data });
+    } catch (err: any) {
+      const key = err?.translation_key ?? err?.code;
+      const translated = key ? this.t(`error.${key}`) : "";
+      const message =
+        translated && translated !== `error.${key}`
+          ? translated
+          : this.t("error.generic", { message: err?.message ?? String(err) });
+      this.dispatchEvent(
+        new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }),
+      );
+      return undefined;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Helpers
+  // ------------------------------------------------------------------
+
+  public get t(): Translate {
+    return translator(this.hass?.locale?.language ?? this.hass?.language);
+  }
+
+  private get _dark(): boolean {
+    return Boolean(this.hass?.themes?.darkMode);
+  }
+
+  private get _clock(): Clock {
+    return {
+      now: this._now,
+      timeZone: this.hass?.config.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      language: uiLanguage(this.hass?.locale?.language ?? this.hass?.language),
+    };
+  }
+
+  private get _split(): boolean {
+    const layout = this.config.layout ?? "auto";
+    if (this.config.hide_lists) return false;
+    return layout === "split" || (layout === "auto" && this._wide);
+  }
+
+  private _color(hex: string): string {
+    return displayColor(hex, this._dark);
+  }
+
+  private _list(id: string): ReminderList | undefined {
+    return this._snapshot?.lists.find((l) => l.id === id);
+  }
+
+  private _sortedLists(): ReminderList[] {
+    return [...(this._snapshot?.lists ?? [])].sort((a, b) => a.order - b.order);
+  }
+
+  private _smartMeta(id: SmartListId): SmartMeta {
+    const meta: Record<SmartListId, Omit<SmartMeta, "title">> = {
+      today: { color: "var(--r-accent)", icon: mdiCalendarToday },
+      scheduled: { color: "var(--r-red)", icon: mdiCalendarBlank },
+      all: { color: "var(--r-all)", icon: mdiTrayFull },
+      flagged: { color: "var(--r-orange)", icon: mdiFlag },
+      completed: { color: "var(--r-gray)", icon: mdiCheck },
+    };
+    return { title: this.t(`smart.${id}`), ...meta[id] };
+  }
+
+  /** The route shown in the content pane. */
+  private get _contentRoute(): Route {
+    if (this._split && this._route.kind === "home") return { kind: "smart", id: "today" };
+    return this._route;
+  }
+
+  private _navigate(route: Route): void {
+    this._route = route;
+    this._query = "";
+    this._newRow = null;
+    this._editingId = null;
+    this._swiped = null;
+    this._menu = false;
+  }
+
+  // ------------------------------------------------------------------
+  // Render
+  // ------------------------------------------------------------------
+
+  protected render() {
+    const classes = { root: true, dark: this._dark, split: this._split, panel: this.panel };
+    if (this._status !== "ready" || !this._snapshot) {
+      return html`<div class=${classMap(classes)}>
+        <div class="status">
+          ${this._status === "not_set_up" ? this.t("status.not_set_up") : this.t("status.connecting")}
+        </div>
+      </div>`;
+    }
+    const route = this._contentRoute;
+    return html`
+      <div class=${classMap(classes)}>
+        ${this._split
+          ? html`<aside class="sidebar">${this._renderHome()}</aside>
+              <main class="content">${this._renderContent(route)}</main>`
+          : route.kind === "home"
+            ? html`<main class="content home-only">${this._renderHome()}</main>`
+            : html`<main class="content">${this._renderContent(route)}</main>`}
+        ${this._renderOverlays()}
+      </div>
+    `;
+  }
+
+  private _renderHome() {
+    const snapshot = this._snapshot!;
+    const clock = this._clock;
+    const searching = this._query.trim() !== "";
+    return html`
+      <div class="home">
+        <label class="search">
+          ${icon(mdiMagnify)}
+          <input
+            type="search"
+            .value=${this._query}
+            placeholder=${this.t("home.search")}
+            @input=${(e: Event) => (this._query = (e.target as HTMLInputElement).value)}
+          />
+        </label>
+        ${searching && !this._split
+          ? this._renderSearch()
+          : html`
+              <div class="tiles">
+                ${SMART_LISTS.map((id) => {
+                  const meta = this._smartMeta(id);
+                  const active =
+                    this._contentRoute.kind === "smart" && this._contentRoute.id === id && this._split;
+                  return html`<button
+                    class=${classMap({ tile: true, active })}
+                    style=${styleMap({ "--tile-color": meta.color })}
+                    @click=${() => this._navigate({ kind: "smart", id })}
+                  >
+                    <span class="tile-icon">${icon(meta.icon)}</span>
+                    <span class="tile-count">${id === "completed" ? "" : smartCount(id, snapshot, clock)}</span>
+                    <span class="tile-title">${meta.title}</span>
+                  </button>`;
+                })}
+              </div>
+              <h2 class="lists-header">${this.t("home.my_lists")}</h2>
+              <div class="group">
+                ${repeat(
+                  this._sortedLists(),
+                  (list) => list.id,
+                  (list) => {
+                    const active =
+                      this._split && this._contentRoute.kind === "list" && this._contentRoute.id === list.id;
+                    return html`<button
+                      class=${classMap({ "list-row": true, active })}
+                      @click=${() => this._navigate({ kind: "list", id: list.id })}
+                    >
+                      <span class="list-icon" style=${styleMap({ background: this._color(list.color) })}>
+                        <ha-icon .icon=${list.icon}></ha-icon>
+                      </span>
+                      <span class="list-name">${list.name}</span>
+                      <span class="list-count">${listCount(list, snapshot)}</span>
+                      ${icon(mdiChevronRight, "icon chevron")}
+                    </button>`;
+                  },
+                )}
+              </div>
+            `}
+        <div class="home-footer">
+          <button class="new-reminder" @click=${() => this._openCreate()}>
+            ${icon(mdiPlusCircle)} ${this.t("home.new_reminder")}
+          </button>
+          <button class="add-list" @click=${() => (this._listEditor = {})}>${this.t("home.add_list")}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderSearch() {
+    const sections = search(this._snapshot!, this._query);
+    if (sections.length === 0) return html`<div class="empty">${this.t("search.no_results")}</div>`;
+    return html`<div class="sections">
+      ${sections.map((section) => this._renderSection(section, { color: section.list!.color, showList: true }))}
+    </div>`;
+  }
+
+  private _renderContent(route: Route) {
+    if (this._split && this._query.trim()) {
+      return html`<div class="page">
+        <header class="page-header"><span></span></header>
+        <h1 class="page-title">${this.t("home.search")}</h1>
+        ${this._renderSearch()}
+      </div>`;
+    }
+    if (route.kind === "smart") return this._renderSmart(route.id);
+    if (route.kind === "list") {
+      const list = this._list(route.id);
+      if (list) return this._renderList(list);
+    }
+    return this._split ? this._renderSmart("today") : this._renderHome();
+  }
+
+  private _renderPageHeader(menu: unknown) {
+    return html`<header class="page-header">
+      ${this._split || this.config.hide_lists
+        ? html`<span></span>`
+        : html`<button class="back" @click=${() => this._navigate({ kind: "home" })}>
+            ${icon(mdiChevronLeft)} ${this.t("home.lists")}
+          </button>`}
+      <div class="menu-anchor">
+        <button class="round" aria-label=${this.t("common.more")} @click=${() => (this._menu = !this._menu)}>
+          ${icon(mdiDotsHorizontal)}
+        </button>
+        ${this._menu ? html`<div class="menu" @click=${() => (this._menu = false)}>${menu}</div>` : nothing}
+      </div>
+    </header>`;
+  }
+
+  private _renderSmart(id: SmartListId) {
+    const meta = this._smartMeta(id);
+    const key = `smart:${id}`;
+    const showCompleted = id === "completed" || Boolean(this._showCompleted[key]);
+    const view = id === "completed" ? this._snapshot! : this._lingerView();
+    let sections = this._real(smartSections(id, view, this._clock, this.t));
+    if (showCompleted && id !== "completed") {
+      sections = this._withCompleted(id, sections);
+    }
+    const total = sections.reduce((n, s) => n + s.reminders.length, 0);
+    const defaultList = this._sortedLists()[0];
+    const menu =
+      id === "completed"
+        ? html``
+        : html`<button @click=${() => this._toggleCompleted(key)}>
+            ${this.t(showCompleted ? "list.hide_completed" : "list.show_completed")}
+          </button>`;
+    return html`<div class="page" style=${styleMap({ "--page-color": meta.color })}>
+      ${this._renderPageHeader(id === "completed" ? nothing : menu)}
+      <h1 class="page-title">${meta.title}</h1>
+      ${total === 0 && id !== "scheduled" && id !== "all"
+        ? html`<div class="empty">${id === "today" ? this.t("list.all_done") : this.t("list.empty")}</div>`
+        : nothing}
+      <div class="sections">
+        ${sections.map((section) =>
+          this._renderSection(section, {
+            color: section.list?.color,
+            showList: id !== "all",
+            sectionTitleColor: id === "all" && section.list ? this._color(section.list.color) : undefined,
+            canAdd: id !== "completed" && Boolean(defaultList),
+            addDefaults: this._smartAddDefaults(id, section, defaultList),
+            hideEmpty: id === "today" || id === "completed" || id === "flagged",
+          }),
+        )}
+      </div>
+      ${id !== "completed" && defaultList
+        ? html`<button class="page-add" @click=${() => this._openCreate(this._smartCreateDefaults(id))}>
+            ${icon(mdiPlusCircle)} ${this.t("list.new_reminder")}
+          </button>`
+        : nothing}
+    </div>`;
+  }
+
+  private _smartAddDefaults(id: SmartListId, section: Section, defaultList?: ReminderList): NewRow | undefined {
+    if (!defaultList) return undefined;
+    const today = dayKey(this._now, this._clock.timeZone);
+    const base = { listId: section.list?.id ?? defaultList.id, sectionKey: section.key };
+    if (id === "today") return { ...base, due: today };
+    if (id === "flagged") return { ...base, flagged: true };
+    if (id === "scheduled") {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(section.key) ? section.key : today;
+      return { ...base, due: day };
+    }
+    return base;
+  }
+
+  private _smartCreateDefaults(id: SmartListId): Partial<Reminder> {
+    const today = dayKey(this._now, this._clock.timeZone);
+    if (id === "today" || id === "scheduled") return { due: today, all_day: true };
+    if (id === "flagged") return { flagged: true };
+    return {};
+  }
+
+  private _withCompleted(id: SmartListId, sections: Section[]): Section[] {
+    // Show completed reminders that would match the smart list if still open.
+    const clock = this._clock;
+    const shown = new Set(sections.flatMap((s) => s.reminders.map((r) => r.id)));
+    const completed = this._snapshot!.reminders.filter((r) => r.completed && !shown.has(r.id));
+    const reopened: Snapshot = {
+      lists: this._snapshot!.lists,
+      reminders: completed.map((r) => ({ ...r, completed: false })),
+    };
+    const extra = smartSections(id, reopened, clock, this.t);
+    const byId = new Map(completed.map((r) => [r.id, r]));
+    return sections.map((section) => {
+      const more = extra.find((s) => s.key === section.key)?.reminders ?? [];
+      return { ...section, reminders: [...section.reminders, ...more.map((r) => byId.get(r.id)!)] };
+    });
+  }
+
+  /**
+   * Snapshot in which just-completed reminders still count as open, so they
+   * stay in place for a moment (as in Apple's app) before disappearing.
+   */
+  private _lingerView(): Snapshot {
+    const snapshot = this._snapshot!;
+    if (this._lingering.size === 0) return snapshot;
+    return {
+      lists: snapshot.lists,
+      reminders: snapshot.reminders.map((r) =>
+        r.completed && this._lingering.has(r.id) ? { ...r, completed: false } : r,
+      ),
+    };
+  }
+
+  /** Map reminders of a linger view back to their real state. */
+  private _real(sections: Section[]): Section[] {
+    if (this._lingering.size === 0) return sections;
+    const byId = new Map(this._snapshot!.reminders.map((r) => [r.id, r]));
+    return sections.map((s) => ({ ...s, reminders: s.reminders.map((r) => byId.get(r.id) ?? r) }));
+  }
+
+  private _renderList(list: ReminderList) {
+    const key = `list:${list.id}`;
+    const showCompleted = Boolean(this._showCompleted[key]);
+    const snapshot = this._snapshot!;
+    const reminders = this._real([
+      { key: list.id, title: "", reminders: listReminders(list, this._lingerView(), showCompleted) },
+    ])[0].reminders;
+    const completedCount = snapshot.reminders.filter((r) => r.list_id === list.id && r.completed).length;
+    const sections = listSections(list, reminders);
+    const menu = html`
+      <button @click=${() => (this._listEditor = { id: list.id })}>${this.t("list.info")}</button>
+      <button @click=${() => this._startNewSection()}>${this.t("list.add_section")}</button>
+      <button @click=${() => this._toggleCompleted(key)}>
+        ${this.t(showCompleted ? "list.hide_completed" : "list.show_completed")}
+      </button>
+      <button class="destructive" @click=${() => this._confirmDeleteList(list)}>${this.t("list.delete")}</button>
+    `;
+    return html`<div class="page" style=${styleMap({ "--page-color": this._color(list.color) })}>
+      ${this._renderPageHeader(menu)}
+      <h1 class="page-title">${list.name}</h1>
+      ${completedCount > 0
+        ? html`<div class="completed-bar">
+            <span>${this.t("list.completed_count", { count: completedCount })}</span>
+            <button @click=${() => this._toggleCompleted(key)}>
+              ${this.t(showCompleted ? "list.hide_completed" : "list.show_completed")}
+            </button>
+          </div>`
+        : nothing}
+      <div class="sections">
+        ${sections.map((section) =>
+          this._renderSection(section, {
+            color: list.color,
+            canAdd: true,
+            addDefaults: { listId: list.id, sectionKey: section.key, sectionId: section.sectionId ?? null },
+            draggable: true,
+            editableTitle: true,
+          }),
+        )}
+        ${this._newSection
+          ? html`<section class="section titled">
+              <input
+                class="section-title section-input new-section"
+                placeholder=${this.t("list.new_section")}
+                @keydown=${(e: KeyboardEvent) => {
+                  if (e.key === "Enter" && !e.isComposing) (e.target as HTMLInputElement).blur();
+                  if (e.key === "Escape") this._newSection = false;
+                }}
+                @blur=${(e: Event) => this._createSection(list, (e.target as HTMLInputElement).value)}
+              />
+            </section>`
+          : nothing}
+      </div>
+      ${reminders.length === 0 && list.sections.length === 0 && !this._newRow
+        ? html`<div class="empty">${this.t("list.empty")}</div>`
+        : nothing}
+      <button
+        class="page-add"
+        @click=${() => this._startNewRow({ listId: list.id, sectionKey: list.id })}
+      >
+        ${icon(mdiPlusCircle)} ${this.t("list.new_reminder")}
+      </button>
+    </div>`;
+  }
+
+  private _renderSection(
+    section: Section,
+    opts: {
+      color?: string;
+      showList?: boolean;
+      sectionTitleColor?: string;
+      canAdd?: boolean;
+      addDefaults?: NewRow;
+      draggable?: boolean;
+      hideEmpty?: boolean;
+      editableTitle?: boolean;
+    },
+  ) {
+    const newRowHere = this._newRow && this._newRow.sectionKey === section.key;
+    if (opts.hideEmpty && section.reminders.length === 0 && !newRowHere) return nothing;
+    const rows = section.reminders;
+    const sectionId = section.sectionId;
+    return html`<section
+      class=${classMap({ section: true, titled: Boolean(section.title) })}
+      data-section=${sectionId ?? ""}
+    >
+      ${opts.editableTitle && sectionId && section.list
+        ? html`<div class="section-head">
+            <input
+              class="section-title section-input"
+              .value=${section.title}
+              aria-label=${this.t("detail.section")}
+              @keydown=${(e: KeyboardEvent) => {
+                if (e.key === "Enter" && !e.isComposing) (e.target as HTMLInputElement).blur();
+              }}
+              @blur=${(e: Event) =>
+                this._renameSection(section.list!, sectionId, section.title, (e.target as HTMLInputElement))}
+            />
+            <button
+              class="section-add"
+              aria-label=${this.t("list.new_reminder")}
+              @click=${() => opts.addDefaults && this._startNewRow(opts.addDefaults)}
+            >
+              ${icon(mdiPlus)}
+            </button>
+          </div>`
+        : section.title
+        ? html`<h3
+            class="section-title"
+            style=${styleMap(opts.sectionTitleColor ? { color: opts.sectionTitleColor } : {})}
+            @click=${() => opts.canAdd && opts.addDefaults && this._startNewRow(opts.addDefaults)}
+          >
+            ${section.title}
+          </h3>`
+        : nothing}
+      <div class="rows" @touchmove=${this._preventScrollWhileDragging}>
+        ${repeat(
+          rows,
+          (r) => r.id,
+          (r) => this._renderRow(r, { ...opts, list: this._list(r.list_id) }),
+        )}
+        ${newRowHere ? this._renderNewRow(this._newRow!) : nothing}
+      </div>
+    </section>`;
+  }
+
+  private _renderRow(
+    r: Reminder,
+    opts: { list?: ReminderList; showList?: boolean; draggable?: boolean },
+  ) {
+    const clock = this._clock;
+    const color = this._color(opts.list?.color ?? "#8E8E93");
+    const overdue = isOverdue(r, clock);
+    const priority = { none: "", low: "!", medium: "!!", high: "!!!" }[r.priority];
+    const done = r.completed;
+    const editing = this._editingId === r.id;
+    const subtaskCount = this._snapshot!.reminders.filter((s) => s.parent_id === r.id).length;
+    const meta = [
+      r.due
+        ? html`<span class=${classMap({ due: true, overdue })}>${formatDue(r, clock, this.t)}</span>`
+        : nothing,
+      r.recurrence ? html`<span class="meta-icon">${icon(mdiRepeat)}</span>` : nothing,
+      r.location_trigger ? html`<span class="meta-icon">${icon(mdiMapMarker)}</span>` : nothing,
+      r.snoozed_until && !done
+        ? html`<span class="snoozed">${this.t("detail.snoozed", { time: formatTime(r.snoozed_until, clock) })}</span>`
+        : nothing,
+      opts.showList && opts.list ? html`<span class="row-list">${opts.list.name}</span>` : nothing,
+      subtaskCount > 0 && !r.parent_id && opts.showList ? html`<span class="row-list">${subtaskCount} ${this.t("detail.subtasks").toLocaleLowerCase()}</span>` : nothing,
+    ].filter((m) => m !== nothing);
+    return html`<div
+      class=${classMap({
+        "row-wrap": true,
+        subtask: r.parent_id !== null,
+        swiped: this._swiped === r.id,
+        dragging: this._dragId === r.id,
+      })}
+      data-id=${r.id}
+      data-parent=${r.parent_id ?? ""}
+      data-list=${r.list_id}
+    >
+      <div class="row-actions">
+        <button class="action flag" @click=${() => this._flag(r)}>
+          ${icon(mdiFlag)}<span>${this.t(r.flagged ? "row.unflag" : "row.flag")}</span>
+        </button>
+        <button class="action delete" @click=${() => this._delete(r)}>
+          ${icon(mdiDelete)}<span>${this.t("row.delete")}</span>
+        </button>
+      </div>
+      <div
+        class="row"
+        style=${styleMap({ "--ring": color })}
+        @pointerdown=${(e: PointerEvent) => this._pointerDown(e, r, Boolean(opts.draggable))}
+      >
+        <button
+          class=${classMap({ check: true, done })}
+          aria-label=${r.title}
+          @click=${(e: Event) => {
+            e.stopPropagation();
+            this._toggle(r);
+          }}
+        >
+          <span></span>
+        </button>
+        <div class="row-body" @click=${() => this._startEditing(r)}>
+          <div class="row-title">
+            ${priority ? html`<span class="priority" style=${styleMap({ color })}>${priority}</span>` : nothing}
+            ${editing
+              ? html`<input
+                  class="inline-input"
+                  .value=${r.title}
+                  @keydown=${(e: KeyboardEvent) => this._editKey(e, r)}
+                  @blur=${(e: Event) => this._finishEditing(r, (e.target as HTMLInputElement).value)}
+                />`
+              : html`<span class=${classMap({ "title-text": true, done })}>${r.title}</span>`}
+          </div>
+          ${r.notes ? html`<div class="row-notes">${r.notes}</div>` : nothing}
+          ${r.url ? html`<a class="row-url" href=${r.url} target="_blank" rel="noreferrer" @click=${(e: Event) => e.stopPropagation()}>${r.url}</a>` : nothing}
+          ${meta.length ? html`<div class="row-meta">${meta}</div>` : nothing}
+          ${r.tags.length ? html`<div class="row-tags">${r.tags.map((tag) => html`<span>#${tag}</span>`)}</div>` : nothing}
+        </div>
+        ${r.flagged ? html`<span class="row-flag">${icon(mdiFlag)}</span>` : nothing}
+        <button
+          class="info"
+          aria-label=${this.t("row.details")}
+          @click=${(e: Event) => {
+            e.stopPropagation();
+            this._detail = { id: r.id };
+          }}
+        >
+          ${icon(mdiInformationOutline)}
+        </button>
+      </div>
+    </div>`;
+  }
+
+  private _renderNewRow(row: NewRow) {
+    const list = this._list(row.listId);
+    return html`<div class=${classMap({ "row-wrap": true, subtask: Boolean(row.parentId) })}>
+      <div class="row" style=${styleMap({ "--ring": this._color(list?.color ?? "#8E8E93") })}>
+        <span class="check"><span></span></span>
+        <div class="row-body">
+          <input
+            class="inline-input new"
+            autofocus
+            @keydown=${(e: KeyboardEvent) => this._newRowKey(e, row)}
+            @blur=${(e: Event) => this._newRowBlur(e, row)}
+          />
+        </div>
+      </div>
+    </div>`;
+  }
+
+  private _renderOverlays() {
+    return html`
+      ${this._detail
+        ? html`<ha-reminders-detail
+            .hass=${this.hass}
+            .snapshot=${this._snapshot}
+            .reminderId=${this._detail.id}
+            .defaults=${this._detail.defaults}
+            .t=${this.t}
+            .clock=${this._clock}
+            .dark=${this._dark}
+            @detail-close=${this._detailClosed}
+            @subtask-action=${this._subtaskAction}
+          ></ha-reminders-detail>`
+        : nothing}
+      ${this._listEditor
+        ? html`<ha-reminders-list-editor
+            .list=${this._listEditor.id ? this._list(this._listEditor.id) : undefined}
+            .t=${this.t}
+            .dark=${this._dark}
+            @editor-close=${this._listEditorClosed}
+          ></ha-reminders-list-editor>`
+        : nothing}
+      ${this._confirm
+        ? html`<div class="backdrop" @click=${() => (this._confirm = null)}>
+            <div class="alert" @click=${(e: Event) => e.stopPropagation()}>
+              <p>${this._confirm.text}</p>
+              <div class="alert-buttons">
+                <button @click=${() => (this._confirm = null)}>${this.t("detail.cancel")}</button>
+                <button
+                  class="destructive"
+                  @click=${() => {
+                    const action = this._confirm!.action;
+                    this._confirm = null;
+                    action();
+                  }}
+                >
+                  ${this.t("row.delete")}
+                </button>
+              </div>
+            </div>
+          </div>`
+        : nothing}
+    `;
+  }
+
+  // ------------------------------------------------------------------
+  // Actions
+  // ------------------------------------------------------------------
+
+  private _toggleCompleted(key: string): void {
+    this._showCompleted = { ...this._showCompleted, [key]: !this._showCompleted[key] };
+  }
+
+  private async _toggle(r: Reminder): Promise<void> {
+    if (!r.completed) {
+      this._lingering = new Set([...this._lingering, r.id]);
+      window.setTimeout(() => {
+        const next = new Set(this._lingering);
+        next.delete(r.id);
+        this._lingering = next;
+      }, LINGER_MS);
+    }
+    await this._ws("reminder/complete", { reminder_id: r.id, completed: !r.completed });
+  }
+
+  private async _flag(r: Reminder): Promise<void> {
+    this._swiped = null;
+    await this._ws("reminder/update", { reminder_id: r.id, flagged: !r.flagged });
+  }
+
+  private async _delete(r: Reminder): Promise<void> {
+    this._swiped = null;
+    await this._ws("reminder/delete", { reminder_id: r.id });
+  }
+
+  private _confirmDeleteList(list: ReminderList): void {
+    this._confirm = {
+      text: this.t("list.delete_confirm", { name: list.name }),
+      action: async () => {
+        await this._ws("list/delete", { list_id: list.id });
+        this._navigate({ kind: "home" });
+      },
+    };
+  }
+
+  private _openCreate(defaults: Partial<Reminder> = {}): void {
+    const route = this._contentRoute;
+    const listId =
+      defaults.list_id ?? (route.kind === "list" ? route.id : this._sortedLists()[0]?.id);
+    if (!listId) {
+      this._listEditor = {};
+      return;
+    }
+    this._detail = { defaults: { ...defaults, list_id: listId } };
+  }
+
+  private _startNewRow(row: NewRow): void {
+    this._editingId = null;
+    this._newRow = row;
+    this._focusNewRow();
+  }
+
+  private async _focusNewRow(): Promise<void> {
+    await this.updateComplete;
+    const input = this.renderRoot.querySelector<HTMLInputElement>("input.inline-input.new");
+    input?.focus();
+    input?.scrollIntoView({ block: "nearest" });
+  }
+
+  private async _createFromRow(row: NewRow, title: string): Promise<Reminder | undefined> {
+    const data: Record<string, unknown> = { list_id: row.listId, title };
+    if (row.previousId !== undefined) data.previous_id = row.previousId;
+    if (row.parentId) data.parent_id = row.parentId;
+    if (row.due) data.due = row.due;
+    if (row.flagged) data.flagged = true;
+    if (row.sectionId && !row.parentId) data.section_id = row.sectionId;
+    return this._ws<Reminder>("reminder/create", data);
+  }
+
+  private async _newRowKey(e: KeyboardEvent, row: NewRow): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    if (e.key === "Escape") {
+      input.value = "";
+      this._newRow = null;
+      return;
+    }
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    const title = input.value.trim();
+    if (!title) {
+      this._newRow = null;
+      return;
+    }
+    input.value = "";
+    const created = await this._createFromRow(row, title);
+    if (created) {
+      // Like Apple: Enter opens the next new row right below.
+      this._newRow = { ...row, previousId: row.previousId === undefined ? undefined : created.id };
+      this._focusNewRow();
+    }
+  }
+
+  private async _newRowBlur(e: Event, row: NewRow): Promise<void> {
+    const title = (e.target as HTMLInputElement).value.trim();
+    if (this._newRow === row) this._newRow = null;
+    if (title) await this._createFromRow(row, title);
+  }
+
+  private async _startEditing(r: Reminder): Promise<void> {
+    if (this._swiped) {
+      this._swiped = null;
+      return;
+    }
+    if (r.completed || this._editingId === r.id) return;
+    this._newRow = null;
+    this._editingId = r.id;
+    await this.updateComplete;
+    const input = this.renderRoot.querySelector<HTMLInputElement>(`[data-id="${r.id}"] input.inline-input`);
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  private async _finishEditing(r: Reminder, value: string): Promise<void> {
+    if (this._editingId === r.id) this._editingId = null;
+    const title = value.trim();
+    if (title && title !== r.title) await this._ws("reminder/update", { reminder_id: r.id, title });
+  }
+
+  private _editKey(e: KeyboardEvent, r: Reminder): void {
+    const input = e.target as HTMLInputElement;
+    if (e.key === "Escape") {
+      input.value = r.title;
+      input.blur();
+    } else if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      input.blur();
+      // Enter on an existing reminder starts a new one below it.
+      this._startNewRow({
+        listId: r.list_id,
+        parentId: r.parent_id,
+        previousId: r.id,
+        sectionId: r.section_id,
+        sectionKey: this._sectionKeyOf(r),
+      });
+    }
+  }
+
+  private _sectionKeyOf(r: Reminder): string {
+    const route = this._contentRoute;
+    if (route.kind === "list") {
+      const list = this._list(route.id);
+      if (!list) return route.id;
+      return (
+        listSections(list, listReminders(list, this._snapshot!, true)).find((s) =>
+          s.reminders.some((x) => x.id === r.id),
+        )?.key ?? route.id
+      );
+    }
+    const sections = smartSections(route.kind === "smart" ? route.id : "all", this._snapshot!, this._clock, this.t);
+    return sections.find((s) => s.reminders.some((x) => x.id === r.id))?.key ?? "";
+  }
+
+  private async _detailClosed(e: CustomEvent<DetailResult | null>): Promise<void> {
+    const result = e.detail;
+    const detail = this._detail;
+    this._detail = null;
+    if (!result) return;
+    if (result.delete && detail?.id) {
+      await this._ws("reminder/delete", { reminder_id: detail.id });
+      return;
+    }
+    if (!detail?.id) {
+      const created = await this._ws<Reminder>("reminder/create", {
+        list_id: result.listId,
+        ...result.changes,
+      });
+      if (created && result.subtasks?.length) {
+        for (const title of result.subtasks) {
+          await this._ws("reminder/create", { list_id: created.list_id, title, parent_id: created.id });
+        }
+      }
+      return;
+    }
+    if (Object.keys(result.changes).length) {
+      await this._ws("reminder/update", { reminder_id: detail.id, ...result.changes });
+    }
+    const current = this._snapshot?.reminders.find((r) => r.id === detail.id);
+    if (current && result.listId !== current.list_id) {
+      const move: Record<string, unknown> = { reminder_id: detail.id, list_id: result.listId };
+      if (result.sectionId) move.section_id = result.sectionId;
+      await this._ws("reminder/move", move);
+    }
+  }
+
+  private async _subtaskAction(e: CustomEvent<{ type: string; data: Record<string, unknown> }>): Promise<void> {
+    await this._ws(e.detail.type, e.detail.data);
+  }
+
+  private async _listEditorClosed(e: CustomEvent<ListEditorResult | null>): Promise<void> {
+    const result = e.detail;
+    const editing = this._listEditor;
+    this._listEditor = null;
+    if (!result) return;
+    if (editing?.id) {
+      await this._ws("list/update", { list_id: editing.id, ...result });
+    } else {
+      const created = await this._ws<ReminderList>("list/create", { ...result });
+      if (created) this._navigate({ kind: "list", id: created.id });
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Swipe and drag
+  // ------------------------------------------------------------------
+
+  private _preventScrollWhileDragging = (e: TouchEvent): void => {
+    if (this._dragId) e.preventDefault();
+  };
+
+  private _pointerDown(e: PointerEvent, r: Reminder, draggable: boolean): void {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("input, button, a")) return;
+    const rowEl = e.currentTarget as HTMLElement;
+    const wrap = rowEl.parentElement as HTMLElement;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const base = this._swiped === r.id ? SWIPE_OPEN : 0;
+    let mode: "pending" | "swipe" | "drag" | "scroll" = "pending";
+    let dx = 0;
+    let longPress: number | undefined;
+
+    if (draggable && !r.completed) {
+      longPress = window.setTimeout(() => {
+        if (mode !== "pending") return;
+        mode = "drag";
+        this._swiped = null;
+        this._dragId = r.id;
+        rowEl.setPointerCapture(e.pointerId);
+        navigator.vibrate?.(10);
+      }, LONG_PRESS_MS);
+    }
+
+    const move = (ev: PointerEvent) => {
+      const mx = ev.clientX - startX;
+      const my = ev.clientY - startY;
+      if (mode === "pending" && (Math.abs(mx) > 8 || Math.abs(my) > 8)) {
+        window.clearTimeout(longPress);
+        mode = Math.abs(mx) > Math.abs(my) ? "swipe" : "scroll";
+        if (mode === "swipe") rowEl.setPointerCapture(ev.pointerId);
+      }
+      if (mode === "swipe") {
+        dx = Math.max(SWIPE_OPEN - 40, Math.min(0, base + mx));
+        rowEl.style.transition = "none";
+        rowEl.style.transform = `translateX(${dx}px)`;
+      } else if (mode === "drag") {
+        wrap.style.transform = `translateY(${my}px)`;
+      }
+    };
+
+    const up = (ev: PointerEvent) => {
+      window.clearTimeout(longPress);
+      rowEl.removeEventListener("pointermove", move);
+      rowEl.removeEventListener("pointerup", up);
+      rowEl.removeEventListener("pointercancel", up);
+      if (mode === "swipe") {
+        rowEl.style.transition = "";
+        rowEl.style.transform = "";
+        this._swiped = dx < SWIPE_OPEN / 2 ? r.id : null;
+        // Swallow the click that follows a swipe.
+        rowEl.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+      } else if (mode === "drag") {
+        wrap.style.transform = "";
+        this._dragId = null;
+        rowEl.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+        if (ev.type === "pointerup") this._drop(r, ev.clientY);
+      }
+    };
+
+    rowEl.addEventListener("pointermove", move);
+    rowEl.addEventListener("pointerup", up);
+    rowEl.addEventListener("pointercancel", up);
+  }
+
+  private async _drop(r: Reminder, y: number): Promise<void> {
+    // Top-level reminders can move between sections; subtasks stay put.
+    let sectionEl: HTMLElement | undefined;
+    if (r.parent_id === null) {
+      const sectionEls = [...this.renderRoot.querySelectorAll<HTMLElement>("section[data-section]")];
+      sectionEl = sectionEls.find((el) => y < el.getBoundingClientRect().bottom) ?? sectionEls.at(-1);
+    }
+    const scope: ParentNode = sectionEl ?? this.renderRoot;
+    // Siblings: same list and parent, in their current visual order.
+    const siblings = [...scope.querySelectorAll<HTMLElement>(".row-wrap[data-id]")].filter(
+      (el) => el.dataset.list === r.list_id && el.dataset.parent === (r.parent_id ?? ""),
+    );
+    let previousId: string | null = null;
+    let currentPrevious: string | null = null;
+    let seenSelf = false;
+    for (const el of siblings) {
+      if (el.dataset.id === r.id) {
+        seenSelf = true;
+        continue;
+      }
+      if (!seenSelf) currentPrevious = el.dataset.id!;
+      const rect = el.getBoundingClientRect();
+      if (y > rect.top + rect.height / 2) previousId = el.dataset.id!;
+    }
+    const sectionId = sectionEl ? sectionEl.dataset.section || null : undefined;
+    const sectionChanged = sectionId !== undefined && sectionId !== (r.section_id ?? null);
+    if (!sectionChanged && seenSelf && previousId === currentPrevious) return;
+    const data: Record<string, unknown> = { reminder_id: r.id, previous_id: previousId };
+    if (sectionChanged) data.section_id = sectionId;
+    await this._ws("reminder/move", data);
+  }
+
+  // ------------------------------------------------------------------
+  // Sections
+  // ------------------------------------------------------------------
+
+  private async _startNewSection(): Promise<void> {
+    this._newSection = true;
+    await this.updateComplete;
+    const input = this.renderRoot.querySelector<HTMLInputElement>("input.new-section");
+    input?.focus();
+    input?.scrollIntoView({ block: "nearest" });
+  }
+
+  private async _createSection(list: ReminderList, value: string): Promise<void> {
+    this._newSection = false;
+    const name = value.trim();
+    if (name) await this._ws("section/create", { list_id: list.id, name });
+  }
+
+  private async _renameSection(
+    list: ReminderList,
+    sectionId: string,
+    current: string,
+    input: HTMLInputElement,
+  ): Promise<void> {
+    const name = input.value.trim();
+    if (name === current) return;
+    if (!name) {
+      // Clearing the name offers to delete the section, as in Apple's app.
+      input.value = current;
+      this._confirm = {
+        text: this.t("list.delete_section_confirm", { name: current }),
+        action: () => this._ws("section/delete", { list_id: list.id, section_id: sectionId }),
+      };
+      return;
+    }
+    await this._ws("section/update", { list_id: list.id, section_id: sectionId, name });
+  }
+
+  static styles = [tokens, appStyles];
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "ha-reminders-app": ReminderApp;
+  }
+}

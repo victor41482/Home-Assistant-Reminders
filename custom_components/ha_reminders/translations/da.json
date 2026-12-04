@@ -194,6 +194,15 @@
     },
     "naive_datetime": {
       "message": "Udsæt-tidspunktet skal have en tidszone."
+    },
+    "section_not_found": {
+      "message": "Sektionen {section_id} blev ikke fundet."
+    },
+    "subtask_section": {
+      "message": "Underopgaver følger deres overordnede påmindelses sektion."
+    },
+    "invalid_early_alert": {
+      "message": "Den tidlige påmindelse skal være mellem 1 minut og 4 uger."
     }
   },
   "options": {
@@ -204,12 +213,14 @@
         "data": {
           "notify_services": "Giv besked på mobilapps",
           "all_day_time": "Tidspunkt for påmindelser uden klokkeslæt",
-          "snooze_minutes": "Udsæt i"
+          "snooze_minutes": "Udsæt i",
+          "sidebar_panel": "Sidepanel"
         },
         "data_description": {
           "notify_services": "Notifikationerne har knapperne Fuldfør og Udsæt. Hændelsen ha_reminders_reminder_due sendes altid.",
           "all_day_time": "Påmindelser uden klokkeslæt giver besked på dette tidspunkt.",
-          "snooze_minutes": "Hvor længe knappen Udsæt udskyder en påmindelse."
+          "snooze_minutes": "Hvor længe knappen Udsæt udskyder en påmindelse.",
+          "sidebar_panel": "Vis Påmindelser som en side i fuld skærm i sidepanelet."
         }
       }
     }

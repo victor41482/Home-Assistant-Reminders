@@ -33,13 +33,17 @@ from .models import (
     DEFAULT_ICON,
     LIST_COLORS,
     Due,
+    ListSection,
     LocationTrigger,
     Priority,
     Reminder,
     ReminderList,
     alert_key,
     alert_time,
+    early_alert_key,
+    early_alert_time,
     needs_alert,
+    needs_early_alert,
 )
 from .recurrence import InvalidRecurrenceError, next_occurrence, validate_rule
 
@@ -47,7 +51,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY: Final = f"{DOMAIN}.data"
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 2
+STORAGE_MINOR_VERSION: Final = 3
 SAVE_DELAY: Final = 1.0
 
 # Fields that reset the alert state of a new or reopened reminder.
@@ -55,6 +59,7 @@ _FRESH_ALERT: Final[dict[str, Any]] = {
     "snoozed_until": None,
     "alerted": None,
     "location_alerted": False,
+    "early_alerted": None,
 }
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -115,6 +120,8 @@ class _RemindersStorage(Store[dict[str, Any]]):
                 else:
                     migrated.append(item)
             data["reminders"] = migrated
+        # 1.3 adds list sections and early alerts; the new fields default in
+        # ``from_dict``, so no data changes are needed.
         return data
 
 
@@ -364,6 +371,98 @@ class ReminderStore:
                 self._lists[item.id] = replace(item, order=order)
 
     # ------------------------------------------------------------------
+    # Sections
+    # ------------------------------------------------------------------
+
+    def _get_section(self, list_id: str, section_id: str) -> ListSection:
+        section = self.get_list(list_id).get_section(section_id)
+        if section is None:
+            raise ReminderValidationError(
+                "section_not_found",
+                f"Section {section_id} not found",
+                section_id=section_id,
+            )
+        return section
+
+    def _set_sections(self, list_id: str, sections: Iterable[ListSection]) -> None:
+        self._lists[list_id] = replace(
+            self.get_list(list_id),
+            sections=tuple(sections),
+            updated=dt_util.utcnow(),
+        )
+
+    @callback
+    def async_create_section(
+        self, list_id: str, name: str, *, previous_id: str | _Unset | None = UNSET
+    ) -> ListSection:
+        """Add a section to a list (at the end unless ``previous_id`` is given)."""
+        sections = list(self.get_list(list_id).sections)
+        section = ListSection(id=ulid_now(), name=_clean_name(name))
+        if isinstance(previous_id, _Unset):
+            index = len(sections)
+        else:
+            index = _index_after(sections, previous_id, section.id)
+        sections.insert(index, section)
+        self._set_sections(list_id, sections)
+        self._changed()
+        return section
+
+    @callback
+    def async_update_section(
+        self, list_id: str, section_id: str, *, name: str
+    ) -> ListSection:
+        """Rename a section."""
+        self._get_section(list_id, section_id)
+        renamed = ListSection(id=section_id, name=_clean_name(name))
+        self._set_sections(
+            list_id,
+            (
+                renamed if item.id == section_id else item
+                for item in self.get_list(list_id).sections
+            ),
+        )
+        self._changed()
+        return renamed
+
+    @callback
+    def async_delete_section(self, list_id: str, section_id: str) -> None:
+        """Delete a section; its reminders stay in the list without a section."""
+        self._get_section(list_id, section_id)
+        self._set_sections(
+            list_id,
+            (item for item in self.get_list(list_id).sections if item.id != section_id),
+        )
+        for reminder in list(self._reminders.values()):
+            if reminder.section_id == section_id:
+                self._reminders[reminder.id] = replace(reminder, section_id=None)
+        self._changed()
+
+    @callback
+    def async_move_section(
+        self, list_id: str, section_id: str, previous_id: str | None
+    ) -> None:
+        """Move a section to just after ``previous_id`` (None = first)."""
+        section = self._get_section(list_id, section_id)
+        others = [
+            item for item in self.get_list(list_id).sections if item.id != section_id
+        ]
+        others.insert(_index_after(others, previous_id, section_id), section)
+        self._set_sections(list_id, others)
+        self._changed()
+
+    def _clean_section(
+        self, section_id: str | None, list_id: str, parent_id: str | None
+    ) -> str | None:
+        if section_id is None:
+            return None
+        if parent_id is not None:
+            raise ReminderValidationError(
+                "subtask_section", "Subtasks follow their parent's section"
+            )
+        self._get_section(list_id, section_id)
+        return section_id
+
+    # ------------------------------------------------------------------
     # Reminders
     # ------------------------------------------------------------------
 
@@ -383,6 +482,8 @@ class ReminderStore:
         url: str | None = None,
         recurrence: str | None = None,
         location_trigger: LocationTrigger | None = None,
+        section_id: str | None = None,
+        early_alert: int | None = None,
     ) -> Reminder:
         """Create a reminder.
 
@@ -406,6 +507,8 @@ class ReminderStore:
             parent_id=parent_id,
             recurrence=_clean_recurrence(recurrence, due),
             location_trigger=location_trigger,
+            section_id=self._clean_section(section_id, list_id, parent_id),
+            early_alert=_clean_early_alert(early_alert),
             created=now,
             updated=now,
         )
@@ -427,6 +530,8 @@ class ReminderStore:
         url: str | _Unset | None = UNSET,
         recurrence: str | _Unset | None = UNSET,
         location_trigger: LocationTrigger | _Unset | None = UNSET,
+        section_id: str | _Unset | None = UNSET,
+        early_alert: int | _Unset | None = UNSET,
     ) -> Reminder:
         """Update reminder fields.
 
@@ -453,6 +558,12 @@ class ReminderStore:
             changes["location_trigger"] = location_trigger
             if location_trigger != reminder.location_trigger:
                 changes["location_alerted"] = False
+        if not isinstance(section_id, _Unset):
+            changes["section_id"] = self._clean_section(
+                section_id, reminder.list_id, reminder.parent_id
+            )
+        if not isinstance(early_alert, _Unset):
+            changes["early_alert"] = _clean_early_alert(early_alert)
         if "due" in changes and changes["due"] != reminder.due:
             # A new due value replaces any snooze.
             changes["snoozed_until"] = None
@@ -465,7 +576,7 @@ class ReminderStore:
         if not changes:
             return reminder
         reminder = replace(reminder, **changes, updated=dt_util.utcnow())
-        if "due" in changes:
+        if "due" in changes or "early_alert" in changes:
             reminder = self._skip_past_alert(reminder)
         self._reminders[reminder_id] = reminder
         self._changed()
@@ -489,8 +600,9 @@ class ReminderStore:
         list_id: str | None = None,
         parent_id: str | _Unset | None = UNSET,
         previous_id: str | None = None,
+        section_id: str | _Unset | None = UNSET,
     ) -> Reminder:
-        """Move a reminder to a new position, list and/or parent.
+        """Move a reminder to a new position, list, parent and/or section.
 
         - ``previous_id``: place just after this sibling; None places it first.
         - ``list_id``: move to another list. Subtasks follow their parent. A
@@ -499,6 +611,8 @@ class ReminderStore:
         - ``parent_id``: make it a subtask of another reminder (None makes it
           top-level). Unset keeps the current parent when the list is
           unchanged.
+        - ``section_id``: section in the target list (None = no section).
+          Unset keeps the section when the list is unchanged.
         """
         reminder = self.get_reminder(reminder_id)
         target_list = list_id if list_id is not None else reminder.list_id
@@ -512,6 +626,14 @@ class ReminderStore:
             target_parent = parent_id
         if target_parent is not None:
             self._validate_parent(target_parent, target_list, child_id=reminder_id)
+        if isinstance(section_id, _Unset):
+            target_section = (
+                reminder.section_id
+                if target_list == reminder.list_id and target_parent is None
+                else None
+            )
+        else:
+            target_section = self._clean_section(section_id, target_list, target_parent)
 
         # Validate the target position before mutating anything.
         if previous_id is not None:
@@ -536,8 +658,17 @@ class ReminderStore:
         # Remove from the old scope before computing the new position.
         del self._reminders[reminder_id]
         self._renumber(old_list, old_parent)
-        moved = replace(reminder, list_id=target_list, parent_id=target_parent)
-        if (target_list, target_parent) != (old_list, old_parent):
+        moved = replace(
+            reminder,
+            list_id=target_list,
+            parent_id=target_parent,
+            section_id=target_section,
+        )
+        if (target_list, target_parent, target_section) != (
+            old_list,
+            old_parent,
+            reminder.section_id,
+        ):
             moved = replace(moved, updated=now)
         self._insert(moved, previous_id)
         self._changed()
@@ -652,10 +783,15 @@ class ReminderStore:
         Alerts missed while Home Assistant was stopped still fire, because
         their time was in the future when it was set.
         """
+        now = dt_util.utcnow()
+        if needs_early_alert(reminder):
+            early_at = early_alert_time(reminder, self.all_day_time)
+            if early_at is not None and early_at <= now:
+                reminder = replace(reminder, early_alerted=early_alert_key(reminder))
         if not needs_alert(reminder):
             return reminder
         fire_at = alert_time(reminder, self.all_day_time)
-        if fire_at is not None and fire_at <= dt_util.utcnow():
+        if fire_at is not None and fire_at <= now:
             return replace(reminder, alerted=alert_key(reminder))
         return reminder
 
@@ -669,6 +805,20 @@ class ReminderStore:
             key = alert_key(reminder)
             if key != reminder.alerted:
                 self._reminders[reminder_id] = replace(reminder, alerted=key)
+                changed = True
+        if changed:
+            self._changed()
+
+    @callback
+    def async_mark_early_alerted(self, reminder_ids: Iterable[str]) -> None:
+        """Record that the early alerts of these reminders were sent."""
+        changed = False
+        for reminder_id in reminder_ids:
+            if (reminder := self._reminders.get(reminder_id)) is None:
+                continue
+            key = early_alert_key(reminder)
+            if key != reminder.early_alerted:
+                self._reminders[reminder_id] = replace(reminder, early_alerted=key)
                 changed = True
         if changed:
             self._changed()
@@ -846,3 +996,18 @@ __all__ = [
     "ReminderStore",
     "ReminderValidationError",
 ]
+
+
+# Longest early alert offered: four weeks.
+MAX_EARLY_ALERT: Final = 4 * 7 * 24 * 60
+
+
+def _clean_early_alert(minutes: int | None) -> int | None:
+    if minutes is None or minutes == 0:
+        return None
+    if not 0 < minutes <= MAX_EARLY_ALERT:
+        raise ReminderValidationError(
+            "invalid_early_alert",
+            f"Early alert must be between 1 and {MAX_EARLY_ALERT} minutes",
+        )
+    return int(minutes)

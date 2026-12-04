@@ -43,7 +43,7 @@ async def test_entities_per_list(hass: HomeAssistant) -> None:
     assert inbox is not None
     assert inbox.state == "0"
     assert inbox.attributes["friendly_name"] == "Påmindelser"
-    assert inbox.attributes["color"] == "#007AFF"
+    assert inbox.attributes["color"] == "#0088FF"
     assert hass.states.get(GROCERIES) is not None
 
 

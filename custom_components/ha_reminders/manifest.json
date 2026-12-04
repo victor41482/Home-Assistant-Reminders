@@ -2,7 +2,9 @@
   "domain": "ha_reminders",
   "name": "HA Reminders",
   "after_dependencies": [
-    "frontend"
+    "conversation",
+    "frontend",
+    "panel_custom"
   ],
   "codeowners": [
     "@victor41482"

@@ -6,8 +6,8 @@ model serializes to a JSON-compatible dict for ``helpers.storage.Store``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import date, datetime, time, tzinfo
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Self
 
@@ -100,6 +100,23 @@ class LocationTrigger:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ListSection:
+    """A named group of reminders inside a list (schema 1.3)."""
+
+    id: str
+    name: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {"id": self.id, "name": self.name}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        return cls(id=data["id"], name=data["name"])
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ReminderList:
     """A user-defined list of reminders."""
 
@@ -110,6 +127,12 @@ class ReminderList:
     order: int
     created: datetime
     updated: datetime
+    # Sections in display order. Reminders without a section come first.
+    sections: tuple[ListSection, ...] = ()
+
+    def get_section(self, section_id: str) -> ListSection | None:
+        """Return a section by id."""
+        return next((item for item in self.sections if item.id == section_id), None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to a dict."""
@@ -119,6 +142,7 @@ class ReminderList:
             "color": self.color,
             "icon": self.icon,
             "order": self.order,
+            "sections": [item.to_dict() for item in self.sections],
             "created": _dt_to_str(self.created),
             "updated": _dt_to_str(self.updated),
         }
@@ -135,6 +159,9 @@ class ReminderList:
             order=int(data.get("order", 0)),
             created=created,
             updated=_dt_from_str(data.get("updated")) or created,
+            sections=tuple(
+                ListSection.from_dict(item) for item in data.get("sections") or ()
+            ),
         )
 
 
@@ -156,6 +183,10 @@ class Reminder:
     # value is the start of the series.
     recurrence: str | None = None
     location_trigger: LocationTrigger | None = None
+    # Section of the list (top-level reminders only, schema 1.3).
+    section_id: str | None = None
+    # Extra alert this many minutes before the due time (schema 1.3).
+    early_alert: int | None = None
     completed: bool = False
     completed_at: datetime | None = None
     # Alert state (schema 1.2). ``snoozed_until`` overrides the alert time
@@ -164,6 +195,7 @@ class Reminder:
     snoozed_until: datetime | None = None
     alerted: str | None = None
     location_alerted: bool = False
+    early_alerted: str | None = None
     order: int = 0
     created: datetime = field(default_factory=dt_util.utcnow)
     updated: datetime = field(default_factory=dt_util.utcnow)
@@ -191,11 +223,14 @@ class Reminder:
             "location_trigger": (
                 self.location_trigger.to_dict() if self.location_trigger else None
             ),
+            "section_id": self.section_id,
+            "early_alert": self.early_alert,
             "completed": self.completed,
             "completed_at": _dt_to_str(self.completed_at),
             "snoozed_until": _dt_to_str(self.snoozed_until),
             "alerted": self.alerted,
             "location_alerted": self.location_alerted,
+            "early_alerted": self.early_alerted,
             "order": self.order,
             "created": _dt_to_str(self.created),
             "updated": _dt_to_str(self.updated),
@@ -219,11 +254,14 @@ class Reminder:
             parent_id=data.get("parent_id"),
             recurrence=data.get("recurrence"),
             location_trigger=LocationTrigger.from_dict(trigger) if trigger else None,
+            section_id=data.get("section_id"),
+            early_alert=data.get("early_alert"),
             completed=bool(data.get("completed", False)),
             completed_at=_dt_from_str(data.get("completed_at")),
             snoozed_until=_dt_from_str(data.get("snoozed_until")),
             alerted=data.get("alerted"),
             location_alerted=bool(data.get("location_alerted", False)),
+            early_alerted=data.get("early_alerted"),
             order=int(data.get("order", 0)),
             created=created,
             updated=_dt_from_str(data.get("updated")) or created,
@@ -232,16 +270,18 @@ class Reminder:
 
 # Apple Reminders list colors.
 LIST_COLORS: dict[str, str] = {
-    "red": "#FF3B30",
-    "orange": "#FF9500",
+    "red": "#FF383C",
+    "orange": "#FF8D28",
     "yellow": "#FFCC00",
     "green": "#34C759",
-    "cyan": "#5AC8FA",
-    "blue": "#007AFF",
-    "indigo": "#5856D6",
+    "mint": "#00C8B3",
+    "teal": "#00C3D0",
+    "cyan": "#00C0E8",
+    "blue": "#0088FF",
+    "indigo": "#6155F5",
+    "purple": "#CB30E0",
     "pink": "#FF2D55",
-    "purple": "#AF52DE",
-    "brown": "#A2845E",
+    "brown": "#AC7F5E",
     "gray": "#8E8E93",
 }
 DEFAULT_COLOR = LIST_COLORS["blue"]
@@ -290,3 +330,31 @@ def needs_alert(reminder: Reminder) -> bool:
         return False
     key = alert_key(reminder)
     return key is not None and key != reminder.alerted
+
+
+def early_alert_key(reminder: Reminder) -> str | None:
+    """Identify the early alert; changes with the due value or the offset."""
+    if reminder.due is None or not reminder.early_alert:
+        return None
+    return f"{due_to_str(reminder.due)}|-{reminder.early_alert}"
+
+
+def early_alert_time(
+    reminder: Reminder,
+    all_day_time: time = DEFAULT_ALL_DAY_TIME,
+    tz: tzinfo | None = None,
+) -> datetime | None:
+    """Return when the early alert fires (ignores snoozing)."""
+    if reminder.due is None or not reminder.early_alert:
+        return None
+    base = alert_time(replace(reminder, snoozed_until=None), all_day_time, tz)
+    assert base is not None
+    return base - timedelta(minutes=reminder.early_alert)
+
+
+def needs_early_alert(reminder: Reminder) -> bool:
+    """Return True if an early alert is pending (regardless of when)."""
+    if reminder.completed:
+        return False
+    key = early_alert_key(reminder)
+    return key is not None and key != reminder.early_alerted

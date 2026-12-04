@@ -8,8 +8,22 @@ gentagelser, markeringer, tags og et kort, der ligner appen.
 
 Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 
-> **Tidlig version:** Lister og påmindelser kan bruges som to-do-lister og via
-> tjenester, men kortet i Apple-stil er endnu ikke færdigt.
+<p>
+  <img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/home.png" width="240" alt="Forside med smarte lister og egne lister">
+  <img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/today.png" width="240" alt="I dag">
+  <img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/detail.png" width="240" alt="Detaljer">
+</p>
+<img src="https://raw.githubusercontent.com/victor41482/Home-Assistant-Reminders/main/docs/images/wide-dark.png" width="740" alt="Bred visning i mørkt tema">
+
+**Funktioner**
+
+- Smarte lister: I dag, Planlagt, Alle, Markeret og Fuldført
+- Egne lister med farve, ikon og sektioner
+- Underopgaver, gentagelser, prioritet, markering, tags, noter og URL
+- Påmindelser på tidspunkt, tidlig påmindelse og ved ankomst til eller afgang fra en zone
+- Notifikationer på telefonen med knapperne Fuldfør og Udsæt
+- Stemmestyring på dansk: *„Mind mig om at ringe til mor i morgen kl 8“*
+- Hver liste er også en `todo`-entitet, der kan bruges i automationer
 
 ## Krav
 
@@ -88,6 +102,10 @@ Home Assistant var slukket, giver besked, når Home Assistant er startet. Et
 tidspunkt, der allerede er passeret, når du opretter påmindelsen, giver ingen
 besked.
 
+En **tidlig påmindelse** (fx 15 minutter eller 1 dag før) giver en ekstra
+besked før forfaldstidspunktet. Var Home Assistant slukket, så både den tidlige
+og den egentlige besked blev overset, sendes kun den egentlige.
+
 Under **Indstillinger → Enheder og tjenester → HA Reminders → Konfigurer**
 kan du vælge:
 
@@ -101,7 +119,7 @@ Hændelsens data er påmindelsen (samme felter som tjenesternes svar) plus:
 | Felt | Indhold |
 | ---- | ------- |
 | `list_name` | Listens navn |
-| `trigger` | `time` eller `location` |
+| `trigger` | `time`, `early` (tidlig påmindelse) eller `location` |
 | `zone`, `person`, `location_event` | Kun ved `location`: zonen, personen og `enter`/`leave` |
 
 Eksempel på en automation, der læser påmindelsen op:
@@ -119,11 +137,65 @@ actions:
       message: "Husk: {{ trigger.event.data.title }}"
 ```
 
+### Stemmestyring (Assist)
+
+Med Home Assistants egen stemmeassistent kan du sige eller skrive:
+
+| Sætning | Resultat |
+| ------- | -------- |
+| *Mind mig om at ringe til mor i morgen kl 8* | „Ringe til mor“, i morgen kl. 08.00 |
+| *Påmind mig om mælk på indkøbslisten* | „Mælk“ i listen Indkøb |
+| *Husk mig på affald på fredag* | „Affald“, fredag (hele dagen) |
+| *Mind mig om at slukke ovnen om en halv time* | om 30 minutter |
+| *Mind mig om vande blomster halv ni* | kl. 20.30 (eller 08.30, hvis det er tidligt) |
+| *Hvad skal jeg huske i dag?* | Læser dagens påmindelser op |
+
+Den forstår *i dag*, *i morgen*, *i overmorgen*, ugedage, *om 3 dage*, *om en
+uge*, datoer som *5. maj* og *24/12*, *kl 8*, *klokken 14.30*, *halv ni*,
+*kvart over 7*, *kvart i 8*, *i morgen tidlig*, *i formiddag*, *i
+eftermiddag*, *i aften* og *om 10 minutter / en time / et kvarter*. Et
+klokkeslæt uden dag, der allerede er passeret, betyder i aften, hvis det
+passer, ellers i morgen. Engelsk virker også (*remind me to call mom tomorrow
+at 8*).
+
 ### Kortet
 
 ```yaml
 type: custom:ha-reminders-card
+start: today        # valgfri: today, scheduled, all, flagged, completed eller et listenavn
+layout: auto        # valgfri: auto (to kolonner når kortet er bredt), single, split
+hide_lists: false   # valgfri: vis kun startlisten, uden oversigten
 ```
+
+Kortet ligner Påmindelser-appen på iPhone og iPad:
+
+- **Smarte lister** øverst: I dag, Planlagt, Alle, Markeret og Fuldført, med
+  antal. I dag og Planlagt grupperer efter tidspunkt og dag.
+- **Mine lister** med farve og ikon. *Tilføj liste* vælger navn, farve og ikon.
+- **Sektioner** i en liste (fx *Frugt og grønt* og *Mejeri* i Indkøb): vælg
+  *Tilføj sektion* i ⋯-menuen. Tryk på en sektions navn for at omdøbe den; slet
+  navnet for at slette sektionen. Træk påmindelser mellem sektionerne.
+- **Tilføj hurtigt**: tryk *Ny påmindelse* eller på en tom plads i listen,
+  skriv og tryk Enter for at fortsætte med den næste.
+- **Fuldfør** ved at trykke på cirklen. Påmindelsen bliver stående et øjeblik,
+  så du kan fortryde.
+- **Detaljer** (ⓘ): noter, URL, dato og tid med kalender, gentagelse, sted
+  (ankomst til eller afgang fra en zone), tags, markering, prioritet, liste og
+  underopgaver.
+- **Swipe til venstre** på en påmindelse for *Markér* og *Slet*. **Hold
+  fingeren** på en påmindelse i en liste og træk for at flytte den.
+- **Søg** i titler, noter og tags.
+- Følger Home Assistants lyse og mørke tema. Store trykflader, så det fungerer
+  på en vægskærm i køkkenet.
+
+### Sidepanelet
+
+Integrationen tilføjer også **Påmindelser** i Home Assistants sidepanel: den
+samme app i fuld skærm. Du kan slå det fra under **Indstillinger → Enheder og
+tjenester → HA Reminders → Konfigurer → Sidepanel**.
+
+Kortet bruger Material Design-ikoner og systemets skrifttype, ikke Apples egne
+ikoner eller skrifter.
 
 ## Licens
 
