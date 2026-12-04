@@ -118,3 +118,47 @@ async def test_calendar_follows_lists(
     store.async_delete_list(new.id)
     await hass.async_block_till_done()
     assert hass.states.get("calendar.arbejde") is None
+
+
+async def test_add_text_entities(
+    hass: HomeAssistant, store: ReminderStore, freezer: FrozenDateTimeFactory
+) -> None:
+    """Typing into "Tilføj til Indkøb" adds a reminder and clears the field."""
+    groceries = store.lists()[1].id
+    state = hass.states.get("text.tilfoj_til_indkob")
+    assert state is not None
+    assert state.state == ""
+    assert state.attributes["friendly_name"] == "Tilføj til Indkøb"
+
+    await hass.services.async_call(
+        "text",
+        "set_value",
+        {"entity_id": "text.tilfoj_til_indkob", "value": "  Mælk i morgen kl 8 "},
+        blocking=True,
+    )
+    added = store.reminders(groceries)[-1]
+    assert added.title == "Mælk"
+    assert added.due == local(2027, 1, 5, 8, 0)
+    # The added title is shown for a moment, then the field is empty again.
+    assert hass.states.get("text.tilfoj_til_indkob").state == "Mælk"
+    await _advance(hass, freezer, dt_util.now() + timedelta(seconds=2))
+    assert hass.states.get("text.tilfoj_til_indkob").state == ""
+
+    # Empty text does nothing.
+    count = len(store.reminders(groceries))
+    await hass.services.async_call(
+        "text",
+        "set_value",
+        {"entity_id": "text.tilfoj_til_indkob", "value": "   "},
+        blocking=True,
+    )
+    assert len(store.reminders(groceries)) == count
+
+    # Renaming the list renames the field; deleting the list removes it.
+    store.async_update_list(groceries, name="Supermarked")
+    await hass.async_block_till_done()
+    state = hass.states.get("text.tilfoj_til_indkob")
+    assert state.attributes["friendly_name"] == "Tilføj til Supermarked"
+    store.async_delete_list(groceries)
+    await hass.async_block_till_done()
+    assert hass.states.get("text.tilfoj_til_indkob") is None

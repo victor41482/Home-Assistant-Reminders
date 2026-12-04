@@ -2,6 +2,19 @@
 
 ## 0.2.0
 
+### Dashboards
+- Nyt kort *Påmindelser – liste*: en liste eller smart liste som lille kort,
+  hvor man kan sætte kryds og tilføje.
+- Nyt kort *Påmindelser – hurtig tilføj*: skriv på fx indkøbslisten, med
+  tidligere varer som genveje.
+- Dashboard-strategien `custom:ha-reminders` giver et helt dashboard med appen
+  på hele siden. Kortet har også `full_page` til visningstypen Panel.
+- En tekst-entitet pr. liste (*Tilføj til Indkøb*): det, der skrives, bliver
+  en påmindelse på listen.
+- Sidepanelet kan åbnes direkte på en liste med `?start=<liste>`.
+
+## 0.1.1
+
 ### Kortet og sidepanelet
 - Tilpasset gentagelse: hyppighed, interval og ugedage, fx hver 2. uge mandag
   og onsdag. Alle gentagelser kan slutte på en dato eller efter et antal gange.
@@ -10,6 +23,7 @@
   ny rækkefølge.
 - Hurtigvalg for dato: I dag, I morgen, Weekend og Næste uge.
 - Visuel editor til kortets indstillinger.
+- Overgange som på iPhone: lister glider ind og ud, ark glider op og ned.
 
 ### Entiteter og tjenester
 - Sensorerne *I dag*, *Forfaldne* og *Markeret* tæller åbne påmindelser og

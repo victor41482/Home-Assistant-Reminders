@@ -12,6 +12,23 @@ export class HaRemindersPanel extends LitElement {
 
   @property({ type: Boolean, reflect: true }) public narrow = false;
 
+  /** ``?start=<list or smart list>`` opens that list (used by the widgets). */
+  private get _start(): string | undefined {
+    return new URLSearchParams(window.location.search).get("start") ?? undefined;
+  }
+
+  private _onLocation = () => this.requestUpdate();
+
+  public connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener("location-changed", this._onLocation);
+  }
+
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener("location-changed", this._onLocation);
+  }
+
   protected render() {
     const title = localize(this.hass?.locale?.language ?? this.hass?.language, "card.name");
     return html`
@@ -21,7 +38,7 @@ export class HaRemindersPanel extends LitElement {
             <span>${title}</span>
           </div>`
         : ""}
-      <ha-reminders-app panel .hass=${this.hass} .config=${{ layout: "auto" }}></ha-reminders-app>
+      <ha-reminders-app panel .hass=${this.hass} .config=${{ layout: "auto", start: this._start }}></ha-reminders-app>
     `;
   }
 

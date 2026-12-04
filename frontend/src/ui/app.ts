@@ -190,6 +190,12 @@ export class ReminderApp extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has("hass") && !this._unsubscribe) this._subscribe();
+    // A new start list (e.g. the panel opened from a widget): go there.
+    const previous = changed.get("config") as AppConfig | undefined;
+    if (previous && previous.start !== this.config.start && this.config.start) {
+      this._startApplied = false;
+      this._applyStart();
+    }
     if (changed.has("hass") && this._hiddenKey !== this._hiddenLoadedKey) {
       this._hiddenLoadedKey = this._hiddenKey;
       this._hiddenSmart = this._loadHiddenSmart();
