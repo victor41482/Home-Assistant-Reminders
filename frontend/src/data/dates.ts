@@ -183,3 +183,15 @@ export function formatClock(time: string, clock: Clock): string {
     minute: "2-digit",
   }).format(new Date(Date.UTC(2000, 0, 1, h, m)));
 }
+
+/** Quick date choices: today, tomorrow, this weekend (Saturday), next week (Monday). */
+export function quickDays(today: string): { key: string; day: string }[] {
+  const wd = weekday(today);
+  const saturday = wd === 7 ? 6 : 6 - wd;
+  return [
+    { key: "today", day: today },
+    { key: "tomorrow", day: addDays(today, 1) },
+    { key: "weekend", day: addDays(today, saturday) },
+    { key: "next_week", day: addDays(today, 8 - wd) },
+  ];
+}

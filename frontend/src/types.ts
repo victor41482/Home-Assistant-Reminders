@@ -17,6 +17,7 @@ export interface HomeAssistant {
   locale?: { language: string };
   themes?: { darkMode?: boolean };
   config: { time_zone: string };
+  user?: { id: string; name?: string };
   states: Record<string, HassEntity>;
   connection: Connection;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;

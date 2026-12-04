@@ -18,6 +18,50 @@ export const appStyles = css`
     font-size: 17px;
     line-height: 1.3;
   }
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 20px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: calc(100% - 32px);
+    box-sizing: border-box;
+    padding: 10px 10px 10px 18px;
+    border-radius: 14px;
+    background: rgba(44, 44, 46, 0.94);
+    color: #fff;
+    font-size: 15px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    transform: translateX(-50%);
+    animation: toast-in 0.25s ease;
+  }
+  .dark .toast {
+    background: rgba(229, 229, 234, 0.96);
+    color: #000;
+  }
+  .toast-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .toast-action {
+    flex: none;
+    padding: 6px 8px;
+    color: #0a84ff;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .dark .toast-action {
+    color: #007aff;
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 12px);
+    }
+  }
   :host([panel]) .root {
     border-radius: 0;
     min-height: 0;
@@ -93,6 +137,58 @@ export const appStyles = css`
   .search input::-webkit-search-cancel-button {
     filter: grayscale(1);
   }
+  .home-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin: -4px 0 6px;
+  }
+  .edit-home {
+    min-height: 32px;
+    padding: 0 4px;
+    color: var(--r-accent);
+    font-size: 17px;
+  }
+  .edit-check {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1.5px solid var(--r-tertiary);
+    color: #fff;
+  }
+  .edit-check.on {
+    border: none;
+    background: var(--r-accent);
+  }
+  .edit-check .icon {
+    width: 16px;
+    height: 16px;
+  }
+  .edit-list .info {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--r-accent);
+  }
+  .edit-list .handle {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 44px;
+    color: var(--r-tertiary);
+    cursor: grab;
+    touch-action: none;
+  }
+  .edit-list.dragging {
+    z-index: 5;
+    background: var(--r-card);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    transition: none;
+  }
   .tiles {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -163,6 +259,7 @@ export const appStyles = css`
     overflow: hidden;
   }
   .list-row {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 12px;

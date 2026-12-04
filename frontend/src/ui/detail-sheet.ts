@@ -12,10 +12,26 @@ import {
   formatClock,
   formatLongDate,
   formatMonth,
+  formatShortDate,
   localParts,
+  quickDays,
 } from "../data/dates";
 import type { LocationTrigger, Priority, Reminder, ReminderList, Snapshot } from "../data/model";
-import { REPEAT_PRESETS, presetRule, repeatKey } from "../data/recurrence";
+import {
+  FREQS,
+  REPEAT_PRESETS,
+  type RepeatEnd,
+  type RepeatSpec,
+  WEEKDAY_CODES,
+  buildSpec,
+  describeRule,
+  parseSpec,
+  presetRule,
+  repeatKey,
+  splitRule,
+  weekdayName,
+  withEnd,
+} from "../data/recurrence";
 import type { Translate } from "../localize";
 import type { HomeAssistant } from "../types";
 import {
@@ -92,6 +108,9 @@ export class ReminderDetail extends LitElement {
 
   @state() private _newSubtasks: string[] = [];
 
+  /** The custom repeat editor is open. */
+  @state() private _repeatOpen = false;
+
   private _original?: Draft;
 
   protected willUpdate(changed: PropertyValues): void {
@@ -103,6 +122,7 @@ export class ReminderDetail extends LitElement {
   }
 
   private _init(): void {
+    this._repeatOpen = false;
     const r = { ...(this.defaults ?? {}), ...(this._reminder ?? {}) } as Partial<Reminder>;
     const parts = r.due ? localParts(r.due, r.all_day ?? !r.due.includes("T"), this.clock.timeZone) : null;
     this._draft = {
@@ -325,7 +345,7 @@ export class ReminderDetail extends LitElement {
     return html`<label class="row select-row">
       ${path ? this._rowIcon(path, color!) : nothing}
       <span class="row-label">${label}</span>
-      <span class="row-value">${current} ${icon(mdiChevronRight, "icon updown")}</span>
+      <span class="row-value"><span class="value-text">${current}</span> ${icon(mdiChevronRight, "icon updown")}</span>
       <select
         .value=${value}
         @change=${(e: Event) => change((e.target as HTMLSelectElement).value)}
@@ -338,11 +358,15 @@ export class ReminderDetail extends LitElement {
 
   private _renderDateRows() {
     const d = this._draft;
-    const repeat = repeatKey(d.recurrence);
+    const tz = this.clock.timeZone;
+    const repeat = repeatKey(d.recurrence, tz);
     const repeatOptions: [string, string][] = [
       ["never", this.t("repeat.never")],
       ...REPEAT_PRESETS.map((p): [string, string] => [p.key, this.t(`repeat.${p.key}`)]),
-      ...(repeat === "custom" ? [["custom", this.t("repeat.custom")] as [string, string]] : []),
+      [
+        "custom",
+        repeat === "custom" && d.recurrence ? describeRule(d.recurrence, this.t, this.clock) : this.t("repeat.custom_more"),
+      ],
     ];
     return html`
       ${this._toggleRow(
@@ -400,14 +424,12 @@ export class ReminderDetail extends LitElement {
         this.t("detail.repeat"),
         repeat,
         repeatOptions,
-        (key) => {
-          if (key === "custom") return;
-          const rule = presetRule(key);
-          this._draft = { ...this._draft, recurrence: rule, day: rule ? (this._draft.day ?? this._today) : this._draft.day };
-        },
+        (key) => this._chooseRepeat(key),
         mdiRepeat,
         "var(--r-gray)",
       )}
+      ${d.recurrence && (this._repeatOpen || repeat === "custom") ? this._renderCustomRepeat(d.recurrence) : nothing}
+      ${d.recurrence ? this._renderRepeatEnd(d.recurrence) : nothing}
       ${d.day
         ? this._selectRow(
             this.t("detail.early"),
@@ -423,6 +445,144 @@ export class ReminderDetail extends LitElement {
             mdiAlarm,
             "var(--r-red)",
           )
+        : nothing}
+    `;
+  }
+
+  private _chooseRepeat(key: string): void {
+    const d = this._draft;
+    const tz = this.clock.timeZone;
+    const end = d.recurrence ? splitRule(d.recurrence, tz).end : ({ kind: "never" } as RepeatEnd);
+    const day = d.day ?? this._today;
+    let base: string | null;
+    if (key === "custom") {
+      // Start from the current rule, or weekly on the due day like Apple.
+      const current = d.recurrence ? splitRule(d.recurrence, tz).base : null;
+      base = current ?? buildSpec({ freq: "WEEKLY", interval: 1, byDay: [] });
+      this._repeatOpen = true;
+    } else {
+      base = presetRule(key);
+      this._repeatOpen = false;
+    }
+    this._draft = {
+      ...d,
+      recurrence: base ? withEnd(base, end, tz) : null,
+      day: base ? day : d.day,
+    };
+  }
+
+  private _setSpec(spec: RepeatSpec): void {
+    const tz = this.clock.timeZone;
+    const { end } = splitRule(this._draft.recurrence ?? "", tz);
+    this._set("recurrence", withEnd(buildSpec(spec), end, tz));
+  }
+
+  private _renderCustomRepeat(rule: string) {
+    const { base } = splitRule(rule, this.clock.timeZone);
+    const spec = parseSpec(base) ?? { freq: "WEEKLY", interval: 1, byDay: [] };
+    const unit = this.t(`repeat.${spec.interval === 1 ? "unit" : "units"}.${spec.freq}`);
+    return html`<div class="row segmented-row">
+        <div class="segmented">
+          ${FREQS.map(
+            (freq) => html`<button
+              class=${classMap({ active: spec.freq === freq })}
+              @click=${() => this._setSpec({ ...spec, freq, byDay: freq === "WEEKLY" ? spec.byDay : [] })}
+            >
+              ${this.t(`repeat.freq.${freq}`)}
+            </button>`,
+          )}
+        </div>
+      </div>
+      <label class="row interval-row">
+        <span class="row-label">${this.t("repeat.every")}</span>
+        <input
+          class="number"
+          type="number"
+          min="1"
+          max="999"
+          inputmode="numeric"
+          .value=${String(spec.interval)}
+          aria-label=${this.t("repeat.every")}
+          @change=${(e: Event) => {
+            const value = Math.min(999, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1)));
+            this._setSpec({ ...spec, interval: value });
+          }}
+        />
+        <span class="row-value plain">${unit}</span>
+      </label>
+      ${spec.freq === "WEEKLY"
+        ? html`<div class="row weekdays">
+            ${WEEKDAY_CODES.map((code) => {
+              const on = spec.byDay.includes(code);
+              return html`<button
+                class=${classMap({ dow: true, on })}
+                aria-pressed=${on ? "true" : "false"}
+                aria-label=${weekdayName(code, this.clock, "short")}
+                @click=${() =>
+                  this._setSpec({
+                    ...spec,
+                    byDay: on ? spec.byDay.filter((x) => x !== code) : [...spec.byDay, code],
+                  })}
+              >
+                ${weekdayName(code, this.clock, "narrow")}
+              </button>`;
+            })}
+          </div>`
+        : nothing}`;
+  }
+
+  private _renderRepeatEnd(rule: string) {
+    const tz = this.clock.timeZone;
+    const { base, end } = splitRule(rule, tz);
+    const setEnd = (next: RepeatEnd) => this._set("recurrence", withEnd(base, next, tz));
+    const defaultEnd = (kind: string): RepeatEnd => {
+      if (kind === "date") return { kind: "date", day: addDays(this._draft.day ?? this._today, 30) };
+      if (kind === "count") return { kind: "count", count: 10 };
+      return { kind: "never" };
+    };
+    return html`
+      ${this._selectRow(
+        this.t("repeat.end"),
+        end.kind,
+        [
+          ["never", this.t("repeat.end_never")],
+          ["date", end.kind === "date" ? formatShortDate(end.day, this.clock, true) : this.t("repeat.end_date")],
+          ["count", end.kind === "count" ? this.t("repeat.end_after", { count: end.count }) : this.t("repeat.end_count")],
+        ],
+        (kind) => setEnd(defaultEnd(kind)),
+      )}
+      ${end.kind === "date"
+        ? html`<div class="row time-picker">
+            <input
+              type="date"
+              .value=${end.day}
+              min=${this._draft.day ?? ""}
+              aria-label=${this.t("repeat.end_date")}
+              @change=${(e: Event) => {
+                const day = (e.target as HTMLInputElement).value;
+                if (day) setEnd({ kind: "date", day });
+              }}
+            />
+          </div>`
+        : nothing}
+      ${end.kind === "count"
+        ? html`<label class="row interval-row">
+            <span class="row-label">${this.t("repeat.end_count")}</span>
+            <input
+              class="number"
+              type="number"
+              min="1"
+              max="999"
+              inputmode="numeric"
+              .value=${String(end.count)}
+              aria-label=${this.t("repeat.end_count")}
+              @change=${(e: Event) => {
+                const count = Math.min(999, Math.max(1, Math.round(Number((e.target as HTMLInputElement).value) || 1)));
+                setEnd({ kind: "count", count });
+              }}
+            />
+            <span class="row-value plain">${this.t("repeat.times")}</span>
+          </label>`
         : nothing}
     `;
   }
@@ -473,6 +633,19 @@ export class ReminderDetail extends LitElement {
       }),
     ];
     return html`<div class="calendar">
+      <div class="quick-days">
+        ${quickDays(this._today).map(
+          (q) => html`<button
+            class=${classMap({ chip: true, on: q.day === selected })}
+            @click=${() => {
+              this._set("day", q.day);
+              this._month = q.day.slice(0, 7);
+            }}
+          >
+            ${this.t(`date.quick_${q.key}`)}
+          </button>`,
+        )}
+      </div>
       <div class="cal-head">
         <span class="cal-month">${formatMonth(first, this.clock, true)}</span>
         <button class="cal-nav" aria-label="‹" @click=${() => shift(-1)}>${icon(mdiChevronLeft)}</button>
@@ -808,6 +981,19 @@ export class ReminderDetail extends LitElement {
         gap: 6px;
         color: var(--r-secondary);
       }
+      .select-row .row-label {
+        flex: 0 1 auto;
+      }
+      .select-row .row-value {
+        flex: 1 1 0;
+        min-width: 0;
+        justify-content: flex-end;
+      }
+      .value-text {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
       .updown {
         color: var(--r-tertiary);
         width: 18px !important;
@@ -863,6 +1049,25 @@ export class ReminderDetail extends LitElement {
       }
       .calendar {
         padding: 8px 12px 12px;
+      }
+      .quick-days {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        padding: 4px 4px 10px;
+      }
+      .chip {
+        padding: 6px 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border-radius: 16px;
+        background: var(--r-fill);
+        font-size: 14px;
+      }
+      .chip.on {
+        background: var(--r-accent);
+        color: #fff;
       }
       .cal-head {
         display: flex;
@@ -926,7 +1131,8 @@ export class ReminderDetail extends LitElement {
       }
       .segmented {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
         width: 100%;
         padding: 2px;
         border-radius: 9px;
@@ -944,6 +1150,38 @@ export class ReminderDetail extends LitElement {
       }
       .dark .segmented button.active {
         background: #636366;
+      }
+      .interval-row {
+        gap: 10px;
+      }
+      .number {
+        width: 64px;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 8px;
+        background: var(--r-fill);
+        font-size: 17px;
+        text-align: center;
+      }
+      .row-value.plain {
+        margin-right: auto;
+      }
+      .weekdays {
+        justify-content: space-between;
+        gap: 4px;
+      }
+      .dow {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: var(--r-fill);
+        font-size: 15px;
+        text-transform: uppercase;
+      }
+      .dow.on {
+        background: var(--r-accent);
+        color: #fff;
+        font-weight: 600;
       }
       .tags-row {
         cursor: text;

@@ -32,6 +32,43 @@ export class HaRemindersCard extends LitElement {
     return { columns: "full", rows: 8, min_columns: 6, min_rows: 4 };
   }
 
+  /** Visual editor (built-in form editor of Home Assistant). */
+  public static getConfigForm() {
+    const t = (key: string, hass?: HomeAssistant) => localize(hass?.locale?.language ?? hass?.language, key);
+    return {
+      schema: [
+        {
+          name: "start",
+          selector: {
+            select: {
+              mode: "dropdown",
+              custom_value: true,
+              options: ["today", "scheduled", "all", "flagged", "completed"].map((value) => ({
+                value,
+                label: localize(navigator.language, `smart.${value}`),
+              })),
+            },
+          },
+        },
+        {
+          name: "layout",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: ["auto", "single", "split"].map((value) => ({
+                value,
+                label: localize(navigator.language, `editor.layout_${value}`),
+              })),
+            },
+          },
+        },
+        { name: "hide_lists", selector: { boolean: {} } },
+      ],
+      computeLabel: (schema: { name: string }, hass?: HomeAssistant) => t(`editor.${schema.name}`, hass),
+      computeHelper: (schema: { name: string }, hass?: HomeAssistant) => t(`editor.${schema.name}_help`, hass),
+    };
+  }
+
   public static getStubConfig(): Partial<LovelaceCardConfig> {
     return { start: "today" };
   }
