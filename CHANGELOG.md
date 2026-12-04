@@ -6,8 +6,8 @@
 - Tryk på den tomme plads under påmindelserne for at tilføje en ny, også i de
   smarte lister (I dag, Planlagt, Markeret, Alle).
 - *Tilføj note* under titlen, når man skriver en ny påmindelse eller retter en
-  i listen. Enter gemmer, Skift+Enter giver en ny linje i noten, Escape
-  fortryder.
+  i listen. Enter gemmer, Escape fortryder. På et
+  fysisk tastatur giver Skift+Enter en ny linje i noten.
 
 ## 0.2.0
 

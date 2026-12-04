@@ -201,8 +201,8 @@ Kortet ligner Påmindelser-appen på iPhone og iPad:
   navnet for at slette sektionen. Træk påmindelser mellem sektionerne.
 - **Tilføj hurtigt**: tryk *Ny påmindelse* eller på en tom plads i listen,
   skriv og tryk Enter for at fortsætte med den næste. Under titlen står
-  *Tilføj note*, hvor du kan skrive en note med det samme (Skift+Enter giver en
-  ny linje). Tryk på en påmindelse for at rette titel og note direkte i listen.
+  *Tilføj note*, hvor du kan skrive en note med det samme (på et fysisk tastatur
+  giver Skift+Enter en ny linje; længere noter skrives under ⓘ). Tryk på en påmindelse for at rette titel og note direkte i listen.
 - **Fuldfør** ved at trykke på cirklen. Påmindelsen bliver stående et øjeblik,
   så du kan fortryde.
 - **Detaljer** (ⓘ): noter, URL, dato og tid med kalender og hurtigvalg (I dag,

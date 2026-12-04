@@ -179,7 +179,7 @@ const api: Record<string, (msg: any) => unknown> = {
     return null;
   },
   "list/create": ({ name, color, icon }) => {
-    const item = { id: `l${++seq}`, name, color, icon, order: lists.length, created: iso(now), updated: iso(now) };
+    const item = { id: `l${++seq}`, name, color, icon, sections: [], order: lists.length, created: iso(now), updated: iso(now) };
     lists.push(item);
     return item;
   },

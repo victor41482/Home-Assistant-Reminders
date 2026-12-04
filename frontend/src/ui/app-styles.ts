@@ -714,6 +714,10 @@ export const appStyles = css`
     min-height: 120px;
     cursor: text;
   }
+  /* In a dashboard card, do not make short lists taller. */
+  :host(:not([panel])) .tap-add {
+    min-height: 44px;
+  }
   .tap-add.disabled {
     cursor: default;
   }
