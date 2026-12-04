@@ -73,3 +73,67 @@ export const tokens = css`
     flex: none;
   }
 `;
+
+/**
+ * Motion shared by the app, the detail sheet and the list editor. The curve
+ * is close to UIKit's default spring; "Reduce motion" turns it all off.
+ */
+export const motion = css`
+  :host {
+    --r-ease: cubic-bezier(0.32, 0.72, 0, 1);
+    --r-ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --r-page-ms: 380ms;
+    --r-sheet-ms: 420ms;
+    --r-close-ms: 240ms;
+  }
+  @keyframes r-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes r-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  /* Fades only the dimming, not the sheet inside the backdrop. */
+  @keyframes r-dim-in {
+    from {
+      background-color: transparent;
+    }
+  }
+  @keyframes r-dim-out {
+    to {
+      background-color: transparent;
+    }
+  }
+  @keyframes r-sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes r-sheet-down {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes r-expand {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      transition-duration: 1ms !important;
+    }
+  }
+`;
+
+/** True when the user asked the system for less motion. */
+export function reducedMotion(): boolean {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}

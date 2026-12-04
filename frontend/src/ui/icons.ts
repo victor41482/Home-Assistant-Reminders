@@ -10,6 +10,7 @@ export {
   mdiClockOutline,
   mdiClose,
   mdiDelete,
+  mdiDragHorizontalVariant,
   mdiDotsHorizontal,
   mdiEyeOffOutline,
   mdiEyeOutline,

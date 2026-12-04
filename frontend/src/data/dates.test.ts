@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addDays, dayKey, daysBetween, dueDay, formatDue, isOverdue, weekday } from "./dates";
+import { addDays, dayKey, daysBetween, dueDay, formatDue, isOverdue, quickDays, weekday } from "./dates";
 import { reminder } from "./fixtures";
 
 const clock = {
@@ -63,5 +63,16 @@ describe("localParts / composeDue", () => {
     expect(composeDue("2027-01-04", "08:30")).toBe("2027-01-04T08:30:00");
     expect(composeDue("2027-01-04", null)).toBe("2027-01-04");
     expect(composeDue(null, "08:30")).toBeNull();
+  });
+});
+
+describe("quickDays", () => {
+  it("offers today, tomorrow, Saturday and next Monday", () => {
+    // 2027-01-06 is a Wednesday.
+    expect(quickDays("2027-01-06").map((q) => q.day)).toEqual(["2027-01-06", "2027-01-07", "2027-01-09", "2027-01-11"]);
+    // Saturday: the weekend is today; Sunday: next Saturday.
+    expect(quickDays("2027-01-09")[2].day).toBe("2027-01-09");
+    expect(quickDays("2027-01-10")[2].day).toBe("2027-01-16");
+    expect(quickDays("2027-01-10")[3].day).toBe("2027-01-11");
   });
 });

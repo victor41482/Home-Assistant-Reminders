@@ -18,6 +18,50 @@ export const appStyles = css`
     font-size: 17px;
     line-height: 1.3;
   }
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 72px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: calc(100% - 32px);
+    box-sizing: border-box;
+    padding: 10px 10px 10px 18px;
+    border-radius: 14px;
+    background: rgba(44, 44, 46, 0.94);
+    color: #fff;
+    font-size: 15px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    transform: translateX(-50%);
+    animation: toast-in 0.25s ease;
+  }
+  .dark .toast {
+    background: rgba(229, 229, 234, 0.96);
+    color: #000;
+  }
+  .toast-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .toast-action {
+    flex: none;
+    padding: 6px 8px;
+    color: #0a84ff;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .dark .toast-action {
+    color: #007aff;
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 12px);
+    }
+  }
   :host([panel]) .root {
     border-radius: 0;
     min-height: 0;
@@ -47,6 +91,65 @@ export const appStyles = css`
     min-width: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+  }
+  /* Navigation stack (one column) */
+  .content.enter,
+  .content.leaving {
+    background: var(--r-bg);
+    will-change: transform;
+  }
+  .content.leaving {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .content.push.enter {
+    position: relative;
+    z-index: 2;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.12);
+    animation: r-page-in var(--r-page-ms) var(--r-ease) both;
+  }
+  .content.push.leaving {
+    z-index: 1;
+    animation: r-page-under var(--r-page-ms) var(--r-ease) both;
+  }
+  .content.pop.enter {
+    position: relative;
+    z-index: 1;
+    animation: r-page-from-under var(--r-page-ms) var(--r-ease) both;
+  }
+  .content.pop.leaving {
+    z-index: 2;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.12);
+    animation: r-page-out var(--r-page-ms) var(--r-ease) both;
+  }
+  @keyframes r-page-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes r-page-out {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes r-page-under {
+    to {
+      transform: translateX(-30%);
+      filter: brightness(0.94);
+    }
+  }
+  @keyframes r-page-from-under {
+    from {
+      transform: translateX(-30%);
+      filter: brightness(0.94);
+    }
+  }
+  /* Edit mode and other parts that appear in place */
+  .tiles,
+  .home .group,
+  .home-bar {
+    animation: r-fade-in 0.2s ease both;
   }
   .split .content {
     background: var(--r-card);
@@ -92,6 +195,58 @@ export const appStyles = css`
   }
   .search input::-webkit-search-cancel-button {
     filter: grayscale(1);
+  }
+  .home-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin: -4px 0 6px;
+  }
+  .edit-home {
+    min-height: 32px;
+    padding: 0 4px;
+    color: var(--r-accent);
+    font-size: 17px;
+  }
+  .edit-check {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1.5px solid var(--r-tertiary);
+    color: #fff;
+  }
+  .edit-check.on {
+    border: none;
+    background: var(--r-accent);
+  }
+  .edit-check .icon {
+    width: 16px;
+    height: 16px;
+  }
+  .edit-list .info {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--r-accent);
+  }
+  .edit-list .handle {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 44px;
+    color: var(--r-tertiary);
+    cursor: grab;
+    touch-action: none;
+  }
+  .edit-list.dragging {
+    z-index: 5;
+    background: var(--r-card);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    transition: none;
   }
   .tiles {
     display: grid;
@@ -163,6 +318,7 @@ export const appStyles = css`
     overflow: hidden;
   }
   .list-row {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 12px;

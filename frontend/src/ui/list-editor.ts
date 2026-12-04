@@ -6,7 +6,10 @@ import { styleMap } from "lit/directives/style-map.js";
 import { PALETTE, displayColor, paletteColor } from "../data/colors";
 import type { ReminderList } from "../data/model";
 import type { Translate } from "../localize";
-import { tokens } from "./styles";
+import { motion, reducedMotion, tokens } from "./styles";
+
+/** Matches --r-close-ms. */
+const CLOSE_MS = 240;
 
 export interface ListEditorResult {
   name: string;
@@ -86,6 +89,9 @@ export class ListEditor extends LitElement {
 
   @state() private _name = "";
 
+  /** The sheet is sliding down before it closes. */
+  @state() private _closing = false;
+
   @state() private _color = PALETTE[7].light;
 
   @state() private _icon = LIST_ICONS[0];
@@ -100,7 +106,15 @@ export class ListEditor extends LitElement {
   }
 
   private _close(result: ListEditorResult | null): void {
-    this.dispatchEvent(new CustomEvent("editor-close", { detail: result }));
+    if (this._closing) return;
+    // Slide the sheet down first, as on iOS; the result is sent after that.
+    const send = () => this.dispatchEvent(new CustomEvent("editor-close", { detail: result }));
+    if (reducedMotion()) {
+      send();
+      return;
+    }
+    this._closing = true;
+    window.setTimeout(send, CLOSE_MS);
   }
 
   private _done(): void {
@@ -110,7 +124,7 @@ export class ListEditor extends LitElement {
 
   protected render() {
     const color = displayColor(this._color, this.dark);
-    return html`<div class=${classMap({ backdrop: true, dark: this.dark })} @click=${() => this._close(null)}>
+    return html`<div class=${classMap({ backdrop: true, dark: this.dark, closing: this._closing })} @click=${() => this._close(null)}>
       <div class="sheet" role="dialog" aria-modal="true" @click=${(e: Event) => e.stopPropagation()}>
         <header class="bar">
           <button class="bar-button" @click=${() => this._close(null)}>${this.t("detail.cancel")}</button>
@@ -166,6 +180,7 @@ export class ListEditor extends LitElement {
 
   static styles = [
     tokens,
+    motion,
     css`
       .backdrop {
         position: fixed;
@@ -288,6 +303,19 @@ export class ListEditor extends LitElement {
         background: var(--r-fill);
         color: var(--r-secondary);
         --mdc-icon-size: 22px;
+      }
+      .backdrop {
+        animation: r-dim-in var(--r-sheet-ms) ease both;
+      }
+      .sheet {
+        animation: r-sheet-up var(--r-sheet-ms) var(--r-ease) both;
+      }
+      .backdrop.closing {
+        animation: r-dim-out var(--r-close-ms) ease forwards;
+        pointer-events: none;
+      }
+      .closing .sheet {
+        animation: r-sheet-down var(--r-close-ms) var(--r-ease-in) forwards;
       }
     `,
   ];

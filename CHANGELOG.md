@@ -1,5 +1,22 @@
 # Ændringslog
 
+## 0.2.0
+
+### Kortet og sidepanelet
+- Tilpasset gentagelse: hyppighed, interval og ugedage, fx hver 2. uge mandag
+  og onsdag. Alle gentagelser kan slutte på en dato eller efter et antal gange.
+- Slet kan fortrydes i 5 sekunder.
+- *Rediger* på forsiden: vis eller skjul smarte lister og træk dine lister i
+  ny rækkefølge.
+- Hurtigvalg for dato: I dag, I morgen, Weekend og Næste uge.
+- Visuel editor til kortets indstillinger.
+
+### Entiteter og tjenester
+- Sensorerne *I dag*, *Forfaldne* og *Markeret* tæller åbne påmindelser og
+  viser dem i attributten `reminders`.
+- En kalender pr. liste med påmindelser og kommende gentagelser.
+- `ha_reminders.add` kan nu sætte sektion og tidlig påmindelse.
+
 ## 0.1.0
 
 Første fulde udgave.

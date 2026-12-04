@@ -264,3 +264,74 @@ async def test_section_commands(client: Any, store: ReminderStore) -> None:
     assert msg["error"]["code"] == "section_not_found"
     lists = (await cmd("data"))["result"]["lists"]
     assert lists[0]["sections"] == [{"id": second["id"], "name": "Mejeri"}]
+
+
+async def test_card_custom_repeat(client: Any, store: ReminderStore) -> None:
+    """Rules written by the card's custom repeat editor (contract)."""
+    inbox = store.lists()[0].id
+    # Every 2nd week on Monday and Wednesday, ending 2027-01-20 (local day end
+    # written as UTC by the card).
+    created = await _cmd(
+        client,
+        "reminder/create",
+        list_id=inbox,
+        title="Træning",
+        due="2027-01-04T08:00:00",
+        recurrence="FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE",
+    )
+    assert created["success"], created
+    rid = created["result"]["id"]
+    updated = await _cmd(
+        client,
+        "reminder/update",
+        reminder_id=rid,
+        recurrence="FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270120T225959Z",
+    )
+    assert updated["success"], updated
+
+    dues = []
+    current = rid
+    while True:
+        done = await _cmd(client, "reminder/complete", reminder_id=current)
+        assert done["success"], done
+        nxt = done["result"]["next"]
+        if nxt is None:
+            break
+        dues.append(nxt["due"])
+        current = nxt["id"]
+    assert dues == [
+        "2027-01-06T08:00:00+01:00",
+        "2027-01-18T08:00:00+01:00",
+        "2027-01-20T08:00:00+01:00",
+    ]
+
+    # All-day with an occurrence count.
+    counted = await _cmd(
+        client,
+        "reminder/create",
+        list_id=inbox,
+        title="Vand planter",
+        due="2027-01-04",
+        recurrence="FREQ=DAILY;INTERVAL=3;COUNT=2",
+    )
+    assert counted["success"], counted
+    first = await _cmd(client, "reminder/complete", reminder_id=counted["result"]["id"])
+    assert first["result"]["next"]["due"] == "2027-01-07"
+    last = await _cmd(
+        client, "reminder/complete", reminder_id=first["result"]["next"]["id"]
+    )
+    assert last["result"]["next"] is None
+
+
+async def test_card_list_move(client: Any, store: ReminderStore) -> None:
+    """Edit mode on the home screen moves lists (card/backend contract)."""
+    first, second = (item.id for item in store.lists())
+    work = (await _cmd(client, "list/create", name="Arbejde"))["result"]["id"]
+    # Drag to the top.
+    moved = await _cmd(client, "list/move", list_id=work, previous_id=None)
+    assert moved["success"], moved
+    assert [item.id for item in store.lists()] == [work, first, second]
+    # Arrow down: after the next list.
+    moved = await _cmd(client, "list/move", list_id=work, previous_id=first)
+    assert moved["success"], moved
+    assert [item.id for item in store.lists()] == [first, work, second]

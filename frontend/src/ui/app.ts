@@ -31,6 +31,7 @@ import {
   mdiChevronRight,
   mdiDelete,
   mdiDotsHorizontal,
+  mdiDragHorizontalVariant,
   mdiFlag,
   mdiInformationOutline,
   mdiMagnify,
@@ -43,7 +44,7 @@ import {
 import "./list-editor";
 import type { ListEditorResult } from "./list-editor";
 import { appStyles } from "./app-styles";
-import { tokens } from "./styles";
+import { motion, reducedMotion, tokens } from "./styles";
 
 export type Route =
   | { kind: "home" }
@@ -77,6 +78,10 @@ interface SmartMeta {
 
 const SPLIT_MIN_WIDTH = 720;
 const LINGER_MS = 1500;
+/** How long a delete can be undone. */
+const UNDO_MS = 5000;
+/** Matches --r-page-ms. */
+const PAGE_MS = 380;
 const LONG_PRESS_MS = 450;
 const SWIPE_OPEN = -152;
 
@@ -89,7 +94,14 @@ export class ReminderApp extends LitElement {
   /** True when used as a full-height sidebar panel. */
   @property({ type: Boolean, reflect: true }) public panel = false;
 
+  /** The snapshot shown: the server's, without reminders pending deletion. */
   @state() private _snapshot?: Snapshot;
+
+  /** The latest snapshot from the server. */
+  private _raw?: Snapshot;
+
+  /** A delete that can still be undone; sent when the toast times out. */
+  @state() private _pendingDelete: { ids: string[]; title: string; timer: number } | null = null;
 
   @state() private _status: "connecting" | "ready" | "not_set_up" = "connecting";
 
@@ -120,6 +132,21 @@ export class ReminderApp extends LitElement {
   @state() private _swiped: string | null = null;
 
   @state() private _dragId: string | null = null;
+
+  /** The home screen is in edit mode (show/hide smart lists, reorder lists). */
+  @state() private _editHome = false;
+
+  /** Smart lists hidden on this device (as in Apple's app). */
+  @state() private _hiddenSmart: SmartListId[] = [];
+
+  @state() private _dragListId: string | null = null;
+
+  /** The page sliding out while another slides in (one column only). */
+  @state() private _leaving: { route: Route; dir: "push" | "pop"; scroll: number } | null = null;
+
+  private _leaveTimer?: number;
+
+  private _hiddenLoadedKey?: string;
 
   private _unsubscribe?: Promise<() => Promise<void>>;
 
@@ -155,6 +182,7 @@ export class ReminderApp extends LitElement {
     super.disconnectedCallback();
     this._resize?.disconnect();
     window.clearInterval(this._tick);
+    this._flushDelete();
     const unsub = this._unsubscribe;
     this._unsubscribe = undefined;
     unsub?.then((fn) => fn()).catch(() => undefined);
@@ -162,13 +190,18 @@ export class ReminderApp extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has("hass") && !this._unsubscribe) this._subscribe();
+    if (changed.has("hass") && this._hiddenKey !== this._hiddenLoadedKey) {
+      this._hiddenLoadedKey = this._hiddenKey;
+      this._hiddenSmart = this._loadHiddenSmart();
+    }
   }
 
   private _subscribe(): void {
     if (!this.hass || this._unsubscribe || !this.isConnected) return;
     this._unsubscribe = this.hass.connection.subscribeMessage<Snapshot>(
       (snapshot) => {
-        this._snapshot = snapshot;
+        this._raw = snapshot;
+        this._applyHidden();
         this._status = "ready";
         this._applyStart();
       },
@@ -270,6 +303,15 @@ export class ReminderApp extends LitElement {
   }
 
   private _navigate(route: Route): void {
+    const from = this._route;
+    // One column: slide like a navigation stack (list in from the right,
+    // back to the overview from the left).
+    if (!this._split && !reducedMotion() && (from.kind === "home") !== (route.kind === "home")) {
+      const current = this.renderRoot.querySelector<HTMLElement>("main.content:not(.leaving)");
+      window.clearTimeout(this._leaveTimer);
+      this._leaving = { route: from, dir: route.kind === "home" ? "pop" : "push", scroll: current?.scrollTop ?? 0 };
+      this._leaveTimer = window.setTimeout(() => (this._leaving = null), PAGE_MS);
+    }
     this._route = route;
     this._query = "";
     this._newRow = null;
@@ -297,20 +339,54 @@ export class ReminderApp extends LitElement {
         ${this._split
           ? html`<aside class="sidebar">${this._renderHome()}</aside>
               <main class="content">${this._renderContent(route)}</main>`
-          : route.kind === "home"
-            ? html`<main class="content home-only">${this._renderHome()}</main>`
-            : html`<main class="content">${this._renderContent(route)}</main>`}
-        ${this._renderOverlays()}
+          : html`${this._renderLeaving()}
+            ${route.kind === "home"
+              ? html`<main class=${classMap(this._pageClasses(true))}>${this._renderHome()}</main>`
+              : html`<main class=${classMap(this._pageClasses(false))}>${this._renderContent(route)}</main>`}`}
+        ${this._renderUndo()} ${this._renderOverlays()}
       </div>
     `;
   }
 
+  private _pageClasses(home: boolean): Record<string, boolean> {
+    const dir = this._leaving?.dir;
+    return { content: true, "home-only": home, enter: Boolean(dir), push: dir === "push", pop: dir === "pop" };
+  }
+
+  private _renderLeaving() {
+    const leaving = this._leaving;
+    if (!leaving) return nothing;
+    const home = leaving.route.kind === "home";
+    return html`<main
+      class=${classMap({ content: true, "home-only": home, leaving: true, [leaving.dir]: true })}
+      aria-hidden="true"
+      inert
+    >
+      ${home ? this._renderHome() : this._renderContent(leaving.route)}
+    </main>`;
+  }
+
+  protected updated(): void {
+    // Keep the outgoing page where it was scrolled to while it slides out.
+    const leaving = this._leaving;
+    const el = leaving && this.renderRoot.querySelector<HTMLElement>("main.leaving");
+    if (el && el.dataset.scrolled !== "1") {
+      el.scrollTop = leaving.scroll;
+      el.dataset.scrolled = "1";
+    }
+  }
+
   private _renderHome() {
-    const snapshot = this._snapshot!;
-    const clock = this._clock;
     const searching = this._query.trim() !== "";
     return html`
       <div class="home">
+        ${searching
+          ? nothing
+          : html`<div class="home-bar">
+              <button class="edit-home" @click=${() => this._toggleEditHome()}>
+                ${this._editHome ? this.t("common.done") : this.t("home.edit")}
+              </button>
+            </div>`}
         <label class="search">
           ${icon(mdiMagnify)}
           <input
@@ -323,44 +399,9 @@ export class ReminderApp extends LitElement {
         ${searching && !this._split
           ? this._renderSearch()
           : html`
-              <div class="tiles">
-                ${SMART_LISTS.map((id) => {
-                  const meta = this._smartMeta(id);
-                  const active =
-                    this._contentRoute.kind === "smart" && this._contentRoute.id === id && this._split;
-                  return html`<button
-                    class=${classMap({ tile: true, active })}
-                    style=${styleMap({ "--tile-color": meta.color })}
-                    @click=${() => this._navigate({ kind: "smart", id })}
-                  >
-                    <span class="tile-icon">${icon(meta.icon)}</span>
-                    <span class="tile-count">${id === "completed" ? "" : smartCount(id, snapshot, clock)}</span>
-                    <span class="tile-title">${meta.title}</span>
-                  </button>`;
-                })}
-              </div>
+              ${this._editHome ? this._renderSmartEditor() : this._renderTiles()}
               <h2 class="lists-header">${this.t("home.my_lists")}</h2>
-              <div class="group">
-                ${repeat(
-                  this._sortedLists(),
-                  (list) => list.id,
-                  (list) => {
-                    const active =
-                      this._split && this._contentRoute.kind === "list" && this._contentRoute.id === list.id;
-                    return html`<button
-                      class=${classMap({ "list-row": true, active })}
-                      @click=${() => this._navigate({ kind: "list", id: list.id })}
-                    >
-                      <span class="list-icon" style=${styleMap({ background: this._color(list.color) })}>
-                        <ha-icon .icon=${list.icon}></ha-icon>
-                      </span>
-                      <span class="list-name">${list.name}</span>
-                      <span class="list-count">${listCount(list, snapshot)}</span>
-                      ${icon(mdiChevronRight, "icon chevron")}
-                    </button>`;
-                  },
-                )}
-              </div>
+              ${this._editHome ? this._renderListEditorRows() : this._renderListRows()}
             `}
         <div class="home-footer">
           <button class="new-reminder" @click=${() => this._openCreate()}>
@@ -370,6 +411,185 @@ export class ReminderApp extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  private _renderTiles() {
+    const snapshot = this._snapshot!;
+    const clock = this._clock;
+    const shown = SMART_LISTS.filter((id) => !this._hiddenSmart.includes(id));
+    if (!shown.length) return nothing;
+    return html`<div class="tiles">
+      ${shown.map((id) => {
+        const meta = this._smartMeta(id);
+        const active = this._contentRoute.kind === "smart" && this._contentRoute.id === id && this._split;
+        return html`<button
+          class=${classMap({ tile: true, active })}
+          style=${styleMap({ "--tile-color": meta.color })}
+          @click=${() => this._navigate({ kind: "smart", id })}
+        >
+          <span class="tile-icon">${icon(meta.icon)}</span>
+          <span class="tile-count">${id === "completed" ? "" : smartCount(id, snapshot, clock)}</span>
+          <span class="tile-title">${meta.title}</span>
+        </button>`;
+      })}
+    </div>`;
+  }
+
+  private _renderSmartEditor() {
+    return html`<div class="group">
+      ${SMART_LISTS.map((id) => {
+        const meta = this._smartMeta(id);
+        const shown = !this._hiddenSmart.includes(id);
+        return html`<button
+          class="list-row"
+          role="switch"
+          aria-checked=${shown ? "true" : "false"}
+          @click=${() => this._toggleSmart(id)}
+        >
+          <span class=${classMap({ "edit-check": true, on: shown })}>${shown ? icon(mdiCheck) : nothing}</span>
+          <span class="list-icon" style=${styleMap({ background: meta.color })}>${icon(meta.icon)}</span>
+          <span class="list-name">${meta.title}</span>
+        </button>`;
+      })}
+    </div>`;
+  }
+
+  private _renderListRows() {
+    const snapshot = this._snapshot!;
+    return html`<div class="group">
+      ${repeat(
+        this._sortedLists(),
+        (list) => list.id,
+        (list) => {
+          const active = this._split && this._contentRoute.kind === "list" && this._contentRoute.id === list.id;
+          return html`<button
+            class=${classMap({ "list-row": true, active })}
+            @click=${() => this._navigate({ kind: "list", id: list.id })}
+          >
+            <span class="list-icon" style=${styleMap({ background: this._color(list.color) })}>
+              <ha-icon .icon=${list.icon}></ha-icon>
+            </span>
+            <span class="list-name">${list.name}</span>
+            <span class="list-count">${listCount(list, snapshot)}</span>
+            ${icon(mdiChevronRight, "icon chevron")}
+          </button>`;
+        },
+      )}
+    </div>`;
+  }
+
+  private _renderListEditorRows() {
+    return html`<div class="group">
+      ${repeat(
+        this._sortedLists(),
+        (list) => list.id,
+        (list) => html`<div
+          class=${classMap({ "list-row": true, "edit-list": true, dragging: this._dragListId === list.id })}
+          data-list-id=${list.id}
+        >
+          <span class="list-icon" style=${styleMap({ background: this._color(list.color) })}>
+            <ha-icon .icon=${list.icon}></ha-icon>
+          </span>
+          <span class="list-name">${list.name}</span>
+          <button
+            class="info"
+            aria-label=${this.t("list.info")}
+            @click=${() => (this._listEditor = { id: list.id })}
+          >
+            ${icon(mdiInformationOutline)}
+          </button>
+          <span
+            class="handle"
+            role="button"
+            tabindex="0"
+            aria-label=${this.t("home.reorder", { name: list.name })}
+            @pointerdown=${(e: PointerEvent) => this._listPointerDown(e, list)}
+            @keydown=${(e: KeyboardEvent) => this._listKey(e, list)}
+          >
+            ${icon(mdiDragHorizontalVariant)}
+          </span>
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  private _toggleEditHome(): void {
+    this._editHome = !this._editHome;
+  }
+
+  private get _hiddenKey(): string {
+    return `ha_reminders:${this.hass?.user?.id ?? "default"}:hidden_smart_lists`;
+  }
+
+  private _loadHiddenSmart(): SmartListId[] {
+    try {
+      const value = JSON.parse(window.localStorage.getItem(this._hiddenKey) ?? "[]");
+      return Array.isArray(value) ? value.filter((id): id is SmartListId => SMART_LISTS.includes(id)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private _toggleSmart(id: SmartListId): void {
+    const hidden = this._hiddenSmart.includes(id)
+      ? this._hiddenSmart.filter((x) => x !== id)
+      : [...this._hiddenSmart, id];
+    this._hiddenSmart = hidden;
+    try {
+      window.localStorage.setItem(this._hiddenKey, JSON.stringify(hidden));
+    } catch {
+      // Private mode: keep the choice for this session only.
+    }
+  }
+
+  /** Move a list one step with the arrow keys on its handle. */
+  private _listKey(e: KeyboardEvent, list: ReminderList): void {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const lists = this._sortedLists();
+    const index = lists.findIndex((l) => l.id === list.id);
+    const others = lists.filter((l) => l.id !== list.id);
+    const target = Math.max(0, Math.min(others.length, index + (e.key === "ArrowUp" ? -1 : 1)));
+    if (target === index) return;
+    this._ws("list/move", { list_id: list.id, previous_id: target === 0 ? null : others[target - 1].id });
+  }
+
+  private _listPointerDown(e: PointerEvent, list: ReminderList): void {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement;
+    const rowEl = handle.closest<HTMLElement>(".list-row")!;
+    const startY = e.clientY;
+    handle.setPointerCapture(e.pointerId);
+    this._dragListId = list.id;
+    const move = (ev: PointerEvent) => {
+      rowEl.style.transform = `translateY(${ev.clientY - startY}px)`;
+    };
+    const up = (ev: PointerEvent) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      rowEl.style.transform = "";
+      this._dragListId = null;
+      if (ev.type !== "pointerup") return;
+      const rows = [...this.renderRoot.querySelectorAll<HTMLElement>(".edit-list[data-list-id]")];
+      let previousId: string | null = null;
+      let currentPrevious: string | null = null;
+      let seenSelf = false;
+      for (const el of rows) {
+        if (el.dataset.listId === list.id) {
+          seenSelf = true;
+          continue;
+        }
+        if (!seenSelf) currentPrevious = el.dataset.listId!;
+        const rect = el.getBoundingClientRect();
+        if (ev.clientY > rect.top + rect.height / 2) previousId = el.dataset.listId!;
+      }
+      if (previousId !== currentPrevious) this._ws("list/move", { list_id: list.id, previous_id: previousId });
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
   }
 
   private _renderSearch() {
@@ -816,9 +1036,62 @@ export class ReminderApp extends LitElement {
     await this._ws("reminder/update", { reminder_id: r.id, flagged: !r.flagged });
   }
 
-  private async _delete(r: Reminder): Promise<void> {
+  /** Hide a reminder (and its subtasks) now; delete it unless undone. */
+  private _delete(r: Reminder): void {
     this._swiped = null;
-    await this._ws("reminder/delete", { reminder_id: r.id });
+    this._flushDelete();
+    const timer = window.setTimeout(() => this._flushDelete(), UNDO_MS);
+    this._pendingDelete = { ids: [r.id], title: r.title, timer };
+    this._applyHidden();
+  }
+
+  private _undoDelete(): void {
+    if (!this._pendingDelete) return;
+    window.clearTimeout(this._pendingDelete.timer);
+    this._pendingDelete = null;
+    this._applyHidden();
+  }
+
+  private _flushDelete(): void {
+    const pending = this._pendingDelete;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    this._pendingDelete = null;
+    for (const id of pending.ids) {
+      // Subtasks are deleted with their parent by the backend.
+      this._ws("reminder/delete", { reminder_id: id }).finally(() => this._applyHidden());
+    }
+  }
+
+  /** Rebuild the shown snapshot from the server's, hiding pending deletes. */
+  private _applyHidden(): void {
+    const raw = this._raw;
+    if (!raw) return;
+    const hidden = new Set(this._pendingDelete?.ids ?? []);
+    if (!hidden.size) {
+      this._snapshot = raw;
+      return;
+    }
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const r of raw.reminders) {
+        if (r.parent_id && hidden.has(r.parent_id) && !hidden.has(r.id)) {
+          hidden.add(r.id);
+          grew = true;
+        }
+      }
+    }
+    this._snapshot = { ...raw, reminders: raw.reminders.filter((r) => !hidden.has(r.id)) };
+  }
+
+  private _renderUndo() {
+    const pending = this._pendingDelete;
+    if (!pending) return nothing;
+    return html`<div class="toast" role="status">
+      <span class="toast-text">${this.t("undo.deleted", { title: pending.title || this.t("undo.untitled") })}</span>
+      <button class="toast-action" @click=${() => this._undoDelete()}>${this.t("undo.undo")}</button>
+    </div>`;
   }
 
   private _confirmDeleteList(list: ReminderList): void {
@@ -954,7 +1227,8 @@ export class ReminderApp extends LitElement {
     this._detail = null;
     if (!result) return;
     if (result.delete && detail?.id) {
-      await this._ws("reminder/delete", { reminder_id: detail.id });
+      const reminder = this._snapshot?.reminders.find((r) => r.id === detail.id);
+      if (reminder) this._delete(reminder);
       return;
     }
     if (!detail?.id) {
@@ -1006,7 +1280,11 @@ export class ReminderApp extends LitElement {
   };
 
   private _pointerDown(e: PointerEvent, r: Reminder, draggable: boolean): void {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("input, button, a")) return;
+    if (e.button !== 0) return;
+    // A swipe may start on the (i) button: on a phone it sits where the thumb
+    // starts a left swipe. A plain tap on it still opens the details.
+    const control = (e.target as HTMLElement).closest("input, button, a");
+    if (control && !control.classList.contains("info")) return;
     const rowEl = e.currentTarget as HTMLElement;
     const wrap = rowEl.parentElement as HTMLElement;
     const startX = e.clientX;
@@ -1138,7 +1416,7 @@ export class ReminderApp extends LitElement {
     await this._ws("section/update", { list_id: list.id, section_id: sectionId, name });
   }
 
-  static styles = [tokens, appStyles];
+  static styles = [tokens, motion, appStyles];
 }
 
 declare global {
