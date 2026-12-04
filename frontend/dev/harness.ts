@@ -177,6 +177,13 @@ const api: Record<string, (msg: any) => unknown> = {
     return item;
   },
   "list/update": ({ list_id, type, id, ...rest }) => Object.assign(lists.find((l) => l.id === list_id)!, rest),
+  "list/move": ({ list_id, previous_id }) => {
+    const sorted = [...lists].sort((a, b) => a.order - b.order).filter((l) => l.id !== list_id);
+    const index = previous_id ? sorted.findIndex((l) => l.id === previous_id) + 1 : 0;
+    sorted.splice(index, 0, lists.find((l) => l.id === list_id)!);
+    sorted.forEach((l, i) => (l.order = i));
+    return null;
+  },
   "list/delete": ({ list_id }) => {
     lists.splice(lists.findIndex((l) => l.id === list_id), 1);
     return null;

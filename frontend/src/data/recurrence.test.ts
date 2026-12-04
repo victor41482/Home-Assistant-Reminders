@@ -47,7 +47,9 @@ describe("recurrence", () => {
       interval: 2,
       byDay: ["WE", "MO"],
     });
+    // The editor is hidden for these, so their extra parts are kept.
     expect(parseSpec("FREQ=MONTHLY;BYMONTHDAY=15")).toBeNull();
+    expect(parseSpec("FREQ=MONTHLY;BYDAY=1MO")).toBeNull();
     expect(buildSpec({ freq: "WEEKLY", interval: 2, byDay: ["WE", "MO"] })).toBe("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE");
     expect(buildSpec({ freq: "WEEKLY", interval: 1, byDay: ["MO", "TU", "WE", "TH", "FR"] })).toBe(
       "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",

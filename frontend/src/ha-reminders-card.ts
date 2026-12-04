@@ -34,7 +34,8 @@ export class HaRemindersCard extends LitElement {
 
   /** Visual editor (built-in form editor of Home Assistant). */
   public static getConfigForm() {
-    const t = (key: string, hass?: HomeAssistant) => localize(hass?.locale?.language ?? hass?.language, key);
+    // The form may not pass hass to these callbacks; use the browser language.
+    const t = (key: string) => localize(navigator.language, key);
     return {
       schema: [
         {
@@ -64,8 +65,8 @@ export class HaRemindersCard extends LitElement {
         },
         { name: "hide_lists", selector: { boolean: {} } },
       ],
-      computeLabel: (schema: { name: string }, hass?: HomeAssistant) => t(`editor.${schema.name}`, hass),
-      computeHelper: (schema: { name: string }, hass?: HomeAssistant) => t(`editor.${schema.name}_help`, hass),
+      computeLabel: (schema: { name: string }) => t(`editor.${schema.name}`),
+      computeHelper: (schema: { name: string }) => t(`editor.${schema.name}_help`),
     };
   }
 

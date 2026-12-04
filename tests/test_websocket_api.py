@@ -321,3 +321,17 @@ async def test_card_custom_repeat(client: Any, store: ReminderStore) -> None:
         client, "reminder/complete", reminder_id=first["result"]["next"]["id"]
     )
     assert last["result"]["next"] is None
+
+
+async def test_card_list_move(client: Any, store: ReminderStore) -> None:
+    """Edit mode on the home screen moves lists (card/backend contract)."""
+    first, second = (item.id for item in store.lists())
+    work = (await _cmd(client, "list/create", name="Arbejde"))["result"]["id"]
+    # Drag to the top.
+    moved = await _cmd(client, "list/move", list_id=work, previous_id=None)
+    assert moved["success"], moved
+    assert [item.id for item in store.lists()] == [work, first, second]
+    # Arrow down: after the next list.
+    moved = await _cmd(client, "list/move", list_id=work, previous_id=first)
+    assert moved["success"], moved
+    assert [item.id for item in store.lists()] == [first, work, second]

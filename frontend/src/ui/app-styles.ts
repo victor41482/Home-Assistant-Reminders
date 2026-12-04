@@ -21,7 +21,7 @@ export const appStyles = css`
   .toast {
     position: absolute;
     left: 50%;
-    bottom: 20px;
+    bottom: 72px;
     z-index: 40;
     display: flex;
     align-items: center;

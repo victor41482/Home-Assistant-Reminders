@@ -428,7 +428,11 @@ export class ReminderDetail extends LitElement {
         mdiRepeat,
         "var(--r-gray)",
       )}
-      ${d.recurrence && (this._repeatOpen || repeat === "custom") ? this._renderCustomRepeat(d.recurrence) : nothing}
+      ${d.recurrence &&
+      (this._repeatOpen || repeat === "custom") &&
+      parseSpec(splitRule(d.recurrence, tz).base)
+        ? this._renderCustomRepeat(d.recurrence)
+        : nothing}
       ${d.recurrence ? this._renderRepeatEnd(d.recurrence) : nothing}
       ${d.day
         ? this._selectRow(
