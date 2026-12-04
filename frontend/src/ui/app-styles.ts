@@ -689,6 +689,34 @@ export const appStyles = css`
     font-size: 17px;
     line-height: 22px;
   }
+  .inline-notes {
+    display: block;
+    width: 100%;
+    margin-top: 2px;
+    padding: 0;
+    border: none;
+    outline: none;
+    background: none;
+    resize: none;
+    overflow: hidden;
+    font: inherit;
+    font-size: 15px;
+    line-height: 20px;
+    color: var(--r-secondary);
+    field-sizing: content;
+    animation: r-expand 0.2s ease both;
+  }
+  .inline-notes::placeholder {
+    color: var(--r-tertiary);
+  }
+  .tap-add {
+    flex: 1;
+    min-height: 120px;
+    cursor: text;
+  }
+  .tap-add.disabled {
+    cursor: default;
+  }
   .row-notes {
     color: var(--r-secondary);
     font-size: 15px;
