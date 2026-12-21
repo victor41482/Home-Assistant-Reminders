@@ -136,6 +136,20 @@
           "description": "ID of the reminder to place it after. Empty places it first."
         }
       }
+    },
+    "apply_template": {
+      "name": "Create list from template",
+      "description": "Creates a new list with the sections and reminders of a saved template.",
+      "fields": {
+        "template": {
+          "name": "Template",
+          "description": "Name or ID of the template."
+        },
+        "name": {
+          "name": "List name",
+          "description": "Name of the new list. Defaults to the template's name."
+        }
+      }
     }
   },
   "selector": {
@@ -211,6 +225,12 @@
     },
     "invalid_early_alert": {
       "message": "The early reminder must be between 1 minute and 4 weeks."
+    },
+    "template_not_found": {
+      "message": "A template with id {template_id} was not found."
+    },
+    "filter_not_found": {
+      "message": "A saved filter with id {filter_id} was not found."
     }
   },
   "options": {

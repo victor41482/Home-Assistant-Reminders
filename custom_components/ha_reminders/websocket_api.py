@@ -18,7 +18,15 @@ from homeassistant.helpers import config_validation as cv
 import probatio
 
 from .errors import ReminderError
-from .models import LocationEvent, LocationTrigger, Priority, due_from_str
+from .models import (
+    FilterDue,
+    FilterQuery,
+    LocationEvent,
+    LocationTrigger,
+    Priority,
+    TemplateItem,
+    due_from_str,
+)
 from .services import get_store
 from .store import ReminderStore
 
@@ -89,6 +97,12 @@ def async_setup_websocket_api(hass: HomeAssistant) -> None:
         ws_reminder_delete,
         ws_reminder_move,
         ws_reminder_complete,
+        ws_template_create,
+        ws_template_delete,
+        ws_template_apply,
+        ws_filter_create,
+        ws_filter_update,
+        ws_filter_delete,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -98,6 +112,8 @@ def snapshot(store: ReminderStore) -> dict[str, Any]:
     return {
         "lists": [item.to_dict() for item in store.lists()],
         "reminders": [item.to_dict() for item in store.reminders()],
+        "templates": [item.to_dict() for item in store.templates()],
+        "filters": [item.to_dict() for item in store.filters()],
     }
 
 
@@ -469,3 +485,162 @@ def ws_reminder_complete(
         "reminder": store.get_reminder(msg["reminder_id"]).to_dict(),
         "next": next_reminder.to_dict() if next_reminder else None,
     }
+
+
+# ---------------------------------------------------------------------------
+# Templates
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/template/create",
+        probatio.Required("name"): cv.string,
+        # Save an existing list as a template ...
+        probatio.Optional("list_id"): cv.string,
+        # ... or give the content directly.
+        probatio.Optional("color"): cv.string,
+        probatio.Optional("icon"): cv.icon,
+        probatio.Optional("sections"): [cv.string],
+        probatio.Optional("items"): [
+            {
+                probatio.Required("title"): cv.string,
+                probatio.Optional("notes"): probatio.Any(None, str),
+                probatio.Optional("priority"): probatio.In([p.value for p in Priority]),
+                probatio.Optional("flagged"): bool,
+                probatio.Optional("tags"): [cv.string],
+                probatio.Optional("section"): _OPTIONAL_ID,
+                probatio.Optional("subtasks"): [cv.string],
+            }
+        ],
+    }
+)
+@_with_store
+def ws_template_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Save a list as a template, or create a template from content."""
+    if "list_id" in msg:
+        return store.async_create_template_from_list(
+            msg["list_id"], msg["name"]
+        ).to_dict()
+    kwargs = {key: msg[key] for key in ("color", "icon", "sections") if key in msg}
+    items = [TemplateItem.from_dict(item) for item in msg.get("items", [])]
+    return store.async_create_template(msg["name"], items=items, **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/template/delete",
+        probatio.Required("template_id"): cv.string,
+    }
+)
+@_with_store
+def ws_template_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Delete a template."""
+    store.async_delete_template(msg["template_id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/template/apply",
+        probatio.Required("template_id"): cv.string,
+        probatio.Optional("name"): cv.string,
+    }
+)
+@_with_store
+def ws_template_apply(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Create a new list from a template."""
+    return store.async_apply_template(msg["template_id"], msg.get("name")).to_dict()
+
+
+# ---------------------------------------------------------------------------
+# Saved filters
+# ---------------------------------------------------------------------------
+
+_QUERY = {
+    probatio.Optional("list_ids"): [cv.string],
+    probatio.Optional("tags"): [cv.string],
+    probatio.Optional("due"): probatio.In([d.value for d in FilterDue]),
+    probatio.Optional("flagged"): probatio.Any(None, bool),
+    probatio.Optional("min_priority"): probatio.In([p.value for p in Priority]),
+}
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/filter/create",
+        probatio.Required("name"): cv.string,
+        probatio.Required("query"): _QUERY,
+        probatio.Optional("color"): cv.string,
+        probatio.Optional("icon"): cv.icon,
+    }
+)
+@_with_store
+def ws_filter_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Create a saved filter (a user-defined smart list)."""
+    kwargs = {key: msg[key] for key in ("color", "icon") if key in msg}
+    return store.async_create_filter(
+        msg["name"], FilterQuery.from_dict(msg["query"]), **kwargs
+    ).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/filter/update",
+        probatio.Required("filter_id"): cv.string,
+        probatio.Optional("name"): cv.string,
+        probatio.Optional("color"): cv.string,
+        probatio.Optional("icon"): cv.icon,
+        probatio.Optional("query"): _QUERY,
+    }
+)
+@_with_store
+def ws_filter_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> dict[str, Any]:
+    """Change a saved filter."""
+    kwargs: dict[str, Any] = {
+        key: msg[key] for key in ("name", "color", "icon") if key in msg
+    }
+    if "query" in msg:
+        kwargs["query"] = FilterQuery.from_dict(msg["query"])
+    return store.async_update_filter(msg["filter_id"], **kwargs).to_dict()
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{PREFIX}/filter/delete",
+        probatio.Required("filter_id"): cv.string,
+    }
+)
+@_with_store
+def ws_filter_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ReminderStore,
+) -> None:
+    """Delete a saved filter."""
+    store.async_delete_filter(msg["filter_id"])

@@ -88,7 +88,7 @@ async def test_sections_persist(
     section = store.async_create_section(inbox, "A")
     store.async_create_reminder(inbox, "R", section_id=section.id, early_alert=15)
     await store.async_flush()
-    assert hass_storage[STORAGE_KEY]["minor_version"] == 3
+    assert hass_storage[STORAGE_KEY]["minor_version"] == 4
 
     reloaded = ReminderStore(hass)
     await reloaded.async_load()

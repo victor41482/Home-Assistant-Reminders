@@ -1,4 +1,4 @@
-"""Services for HA Reminders: add, complete, snooze, flag and move."""
+"""Services for HA Reminders: add, complete, snooze, flag, move and templates."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ SERVICE_COMPLETE: Final = "complete"
 SERVICE_SNOOZE: Final = "snooze"
 SERVICE_FLAG: Final = "flag"
 SERVICE_MOVE: Final = "move"
+SERVICE_APPLY_TEMPLATE: Final = "apply_template"
 
 ATTR_LIST: Final = "list"
 ATTR_REMINDER_ID: Final = "reminder_id"
@@ -47,6 +48,8 @@ ATTR_DURATION: Final = "duration"
 ATTR_UNTIL: Final = "until"
 ATTR_SECTION: Final = "section"
 ATTR_EARLY_ALERT: Final = "early_alert"
+ATTR_TEMPLATE: Final = "template"
+ATTR_NAME: Final = "name"
 
 DEFAULT_SNOOZE: Final = timedelta(hours=1)
 
@@ -94,6 +97,12 @@ MOVE_SCHEMA = probatio.Schema(
         probatio.Optional(ATTR_PREVIOUS_ID): probatio.Any(None, cv.string),
     }
 )
+APPLY_TEMPLATE_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(ATTR_TEMPLATE): cv.string,
+        probatio.Optional(ATTR_NAME): cv.string,
+    }
+)
 
 
 def get_store(hass: HomeAssistant) -> ReminderStore:
@@ -137,6 +146,21 @@ def resolve_section(store: ReminderStore, list_id: str, value: str) -> str:
             return item.id
     raise ReminderValidationError(
         "section_not_found", f"Section {value} not found", section_id=value
+    )
+
+
+def resolve_template(store: ReminderStore, value: str) -> str:
+    """Resolve a template given as id or name (case-insensitive)."""
+    templates = store.templates()
+    for item in templates:
+        if item.id == value:
+            return item.id
+    wanted = value.strip().casefold()
+    for item in templates:
+        if item.name.casefold() == wanted:
+            return item.id
+    raise ReminderValidationError(
+        "template_not_found", f"Template {value} not found", template_id=value
     )
 
 
@@ -243,12 +267,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
         reminder = store.async_move_reminder(data[ATTR_REMINDER_ID], **kwargs)
         return {"reminder": reminder.to_dict()}
 
+    async def apply_template(call: ServiceCall) -> ServiceResponse:
+        store = get_store(hass)
+        template_id = resolve_template(store, call.data[ATTR_TEMPLATE])
+        created = store.async_apply_template(template_id, call.data.get(ATTR_NAME))
+        return {"list": created.to_dict()}
+
     for name, handler, schema in (
         (SERVICE_ADD, add, ADD_SCHEMA),
         (SERVICE_COMPLETE, complete, COMPLETE_SCHEMA),
         (SERVICE_SNOOZE, snooze, SNOOZE_SCHEMA),
         (SERVICE_FLAG, flag, FLAG_SCHEMA),
         (SERVICE_MOVE, move, MOVE_SCHEMA),
+        (SERVICE_APPLY_TEMPLATE, apply_template, APPLY_TEMPLATE_SCHEMA),
     ):
         hass.services.async_register(
             DOMAIN,

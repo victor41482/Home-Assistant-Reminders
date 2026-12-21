@@ -395,6 +395,26 @@ export const appStyles = css`
     min-height: 44px;
     color: var(--r-accent);
   }
+  [hidden] {
+    display: none !important;
+  }
+  .home-extras {
+    display: flex;
+    justify-content: space-between;
+    margin: -6px 0 10px;
+  }
+  .home-extras button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    color: var(--r-accent);
+    font-size: 15px;
+  }
+  .home-extras svg.icon {
+    width: 20px;
+    height: 20px;
+  }
   .search-results {
     padding-bottom: 12px;
   }

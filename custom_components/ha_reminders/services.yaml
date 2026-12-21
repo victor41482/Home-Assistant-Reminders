@@ -106,3 +106,15 @@ move:
     previous_id:
       selector:
         text:
+
+apply_template:
+  fields:
+    template:
+      required: true
+      example: "Rejsepakning"
+      selector:
+        text:
+    name:
+      example: "Ferie i juli"
+      selector:
+        text:

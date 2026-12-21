@@ -81,7 +81,19 @@ Bruges af kortet. Alle kommandoer har præfikset `ha_reminders/`. Fejl har
 | `reminder/delete` | `reminder_id` |
 | `reminder/move` | `reminder_id`, `list_id?`, `parent_id?`, `previous_id?` |
 | `reminder/complete` | `reminder_id`, `completed?` (returnerer `reminder` og `next`) |
+| `template/create` | `name` og enten `list_id` (gem en liste) eller `sections?`, `items?`, `color?`, `icon?` |
+| `template/apply` | `template_id`, `name?` (returnerer den nye liste) |
+| `template/delete` | `template_id` |
+| `filter/create` | `name`, `query`, `color?`, `icon?` |
+| `filter/update` | `filter_id`, `name?`, `color?`, `icon?`, `query?` |
+| `filter/delete` | `filter_id` |
 
 Felter: `title`, `notes`, `due` (`YYYY-MM-DD` eller ISO-datetime), `priority`,
 `flagged`, `tags`, `url`, `recurrence`, `location_trigger`
 (`{zone, event, person}`).
+
+`query` i et filter: `list_ids` (tom = alle), `tags` (alle skal passe), `due`
+(`any`, `overdue`, `today`, `week`, `none`), `flagged` (`true`, `false` eller
+`null`) og `min_priority`. Filtrene gemmes i `filters` og skabelonerne i
+`templates` (schema 1.4), og kortet vurderer filtrene selv, så de altid følger
+dagens dato. `data` og `subscribe` sender også `templates` og `filters`.

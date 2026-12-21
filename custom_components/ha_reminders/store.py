@@ -33,11 +33,16 @@ from .models import (
     DEFAULT_ICON,
     LIST_COLORS,
     Due,
+    FilterDue,
+    FilterQuery,
     ListSection,
+    ListTemplate,
     LocationTrigger,
     Priority,
     Reminder,
     ReminderList,
+    SavedFilter,
+    TemplateItem,
     alert_key,
     alert_time,
     early_alert_key,
@@ -51,7 +56,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY: Final = f"{DOMAIN}.data"
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 3
+STORAGE_MINOR_VERSION: Final = 4
 SAVE_DELAY: Final = 1.0
 
 # Fields that reset the alert state of a new or reopened reminder.
@@ -122,6 +127,9 @@ class _RemindersStorage(Store[dict[str, Any]]):
             data["reminders"] = migrated
         # 1.3 adds list sections and early alerts; the new fields default in
         # ``from_dict``, so no data changes are needed.
+        # 1.4 adds list templates and saved filters (both default to empty).
+        data.setdefault("templates", [])
+        data.setdefault("filters", [])
         return data
 
 
@@ -139,6 +147,8 @@ class ReminderStore:
         )
         self._lists: dict[str, ReminderList] = {}
         self._reminders: dict[str, Reminder] = {}
+        self._templates: dict[str, ListTemplate] = {}
+        self._filters: dict[str, SavedFilter] = {}
         self._listeners: list[Callable[[], None]] = []
         # Alert time for all-day reminders; set by the alerts from options.
         self.all_day_time: time = DEFAULT_ALL_DAY_TIME
@@ -168,6 +178,14 @@ class ReminderStore:
                 )
                 continue
             self._reminders[reminder.id] = reminder
+        self._templates = {
+            item["id"]: ListTemplate.from_dict(item)
+            for item in data.get("templates") or ()
+        }
+        self._filters = {
+            item["id"]: SavedFilter.from_dict(item)
+            for item in data.get("filters") or ()
+        }
 
     async def async_flush(self) -> None:
         """Write pending changes to disk immediately."""
@@ -203,6 +221,8 @@ class ReminderStore:
                     key=lambda r: (r.list_id, r.parent_id or "", r.order),
                 )
             ],
+            "templates": [item.to_dict() for item in self.templates()],
+            "filters": [item.to_dict() for item in self.filters()],
         }
 
     @callback
@@ -352,6 +372,12 @@ class ReminderStore:
             r.id for r in self._reminders.values() if r.list_id == list_id
         ]:
             del self._reminders[reminder_id]
+        for item in list(self._filters.values()):
+            if list_id in item.query.list_ids:
+                remaining = tuple(i for i in item.query.list_ids if i != list_id)
+                self._filters[item.id] = replace(
+                    item, query=replace(item.query, list_ids=remaining)
+                )
         self._renumber_lists(self.lists())
         self._changed()
 
@@ -461,6 +487,215 @@ class ReminderStore:
             )
         self._get_section(list_id, section_id)
         return section_id
+
+    # ------------------------------------------------------------------
+    # Templates
+    # ------------------------------------------------------------------
+
+    def templates(self) -> list[ListTemplate]:
+        """Return all templates, sorted by name."""
+        return sorted(self._templates.values(), key=lambda t: t.name.casefold())
+
+    def get_template(self, template_id: str) -> ListTemplate:
+        """Return a template by id."""
+        try:
+            return self._templates[template_id]
+        except KeyError:
+            raise ReminderValidationError(
+                "template_not_found",
+                f"Template {template_id} not found",
+                template_id=template_id,
+            ) from None
+
+    @callback
+    def async_create_template(
+        self,
+        name: str,
+        *,
+        color: str = DEFAULT_COLOR,
+        icon: str = DEFAULT_ICON,
+        sections: Iterable[str] = (),
+        items: Iterable[TemplateItem] = (),
+    ) -> ListTemplate:
+        """Create a template from explicit content."""
+        item_list = tuple(items)
+        section_names = [_clean_name(s) for s in sections]
+        for entry in item_list:
+            if entry.section is not None and entry.section not in section_names:
+                section_names.append(entry.section)
+        template = ListTemplate(
+            id=ulid_now(),
+            name=_clean_name(name),
+            color=_clean_color(color),
+            icon=_clean_icon(icon),
+            sections=tuple(section_names),
+            items=tuple(
+                replace(entry, title=_clean_title(entry.title)) for entry in item_list
+            ),
+        )
+        self._templates[template.id] = template
+        self._changed()
+        return template
+
+    @callback
+    def async_create_template_from_list(
+        self, list_id: str, name: str | None = None, *, include_completed: bool = False
+    ) -> ListTemplate:
+        """Save a list's structure as a template.
+
+        Dates, completion and alert state are left out; subtasks keep their
+        titles.
+        """
+        source = self.get_list(list_id)
+        names = {section.id: section.name for section in source.sections}
+        items: list[TemplateItem] = []
+        for reminder in self._siblings(list_id, None):
+            if reminder.completed and not include_completed:
+                continue
+            items.append(
+                TemplateItem(
+                    title=reminder.title,
+                    notes=reminder.notes,
+                    priority=reminder.priority,
+                    flagged=reminder.flagged,
+                    tags=reminder.tags,
+                    section=names.get(reminder.section_id or ""),
+                    subtasks=tuple(
+                        sub.title
+                        for sub in self.subtasks(reminder.id)
+                        if include_completed or not sub.completed
+                    ),
+                )
+            )
+        return self.async_create_template(
+            name or source.name,
+            color=source.color,
+            icon=source.icon,
+            sections=[section.name for section in source.sections],
+            items=items,
+        )
+
+    @callback
+    def async_delete_template(self, template_id: str) -> None:
+        """Delete a template."""
+        self.get_template(template_id)
+        del self._templates[template_id]
+        self._changed()
+
+    @callback
+    def async_apply_template(
+        self, template_id: str, name: str | None = None
+    ) -> ReminderList:
+        """Create a new list with the template's sections and reminders."""
+        template = self.get_template(template_id)
+        created = self.async_create_list(
+            name or template.name, color=template.color, icon=template.icon
+        )
+        section_ids = {
+            title: self.async_create_section(created.id, title).id
+            for title in template.sections
+        }
+        for entry in template.items:
+            reminder = self.async_create_reminder(
+                created.id,
+                entry.title,
+                notes=entry.notes,
+                priority=entry.priority,
+                flagged=entry.flagged,
+                tags=entry.tags,
+                section_id=section_ids.get(entry.section or ""),
+            )
+            for subtask in entry.subtasks:
+                self.async_create_reminder(created.id, subtask, parent_id=reminder.id)
+        return self.get_list(created.id)
+
+    # ------------------------------------------------------------------
+    # Saved filters
+    # ------------------------------------------------------------------
+
+    def filters(self) -> list[SavedFilter]:
+        """Return all saved filters in display order."""
+        return sorted(self._filters.values(), key=lambda f: f.order)
+
+    def get_filter(self, filter_id: str) -> SavedFilter:
+        """Return a saved filter by id."""
+        try:
+            return self._filters[filter_id]
+        except KeyError:
+            raise ReminderValidationError(
+                "filter_not_found",
+                f"Filter {filter_id} not found",
+                filter_id=filter_id,
+            ) from None
+
+    def _clean_query(self, query: FilterQuery) -> FilterQuery:
+        for list_id in query.list_ids:
+            self.get_list(list_id)
+        return replace(
+            query,
+            tags=_clean_tags(query.tags),
+            min_priority=_clean_priority(query.min_priority),
+            due=FilterDue(query.due),
+        )
+
+    @callback
+    def async_create_filter(
+        self,
+        name: str,
+        query: FilterQuery,
+        *,
+        color: str = DEFAULT_COLOR,
+        icon: str = DEFAULT_ICON,
+    ) -> SavedFilter:
+        """Create a saved filter at the end."""
+        item = SavedFilter(
+            id=ulid_now(),
+            name=_clean_name(name),
+            color=_clean_color(color),
+            icon=_clean_icon(icon),
+            query=self._clean_query(query),
+            order=len(self._filters),
+        )
+        self._filters[item.id] = item
+        self._changed()
+        return item
+
+    @callback
+    def async_update_filter(
+        self,
+        filter_id: str,
+        *,
+        name: str | None = None,
+        color: str | None = None,
+        icon: str | None = None,
+        query: FilterQuery | None = None,
+    ) -> SavedFilter:
+        """Change a saved filter."""
+        item = self.get_filter(filter_id)
+        changes: dict[str, Any] = {}
+        if name is not None:
+            changes["name"] = _clean_name(name)
+        if color is not None:
+            changes["color"] = _clean_color(color)
+        if icon is not None:
+            changes["icon"] = _clean_icon(icon)
+        if query is not None:
+            changes["query"] = self._clean_query(query)
+        if not changes:
+            return item
+        item = replace(item, **changes)
+        self._filters[filter_id] = item
+        self._changed()
+        return item
+
+    @callback
+    def async_delete_filter(self, filter_id: str) -> None:
+        """Delete a saved filter."""
+        self.get_filter(filter_id)
+        del self._filters[filter_id]
+        for order, item in enumerate(self.filters()):
+            self._filters[item.id] = replace(item, order=order)
+        self._changed()
 
     # ------------------------------------------------------------------
     # Reminders
