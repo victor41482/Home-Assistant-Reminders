@@ -132,8 +132,8 @@ export class FilterEditor extends LitElement {
               class="name"
               style=${styleMap({ color })}
               .value=${this._name}
-              placeholder=${this.t("editor.name")}
-              aria-label=${this.t("editor.name")}
+              placeholder=${this.t("filter.name")}
+              aria-label=${this.t("filter.name")}
               @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)}
               @keydown=${(e: KeyboardEvent) => e.key === "Enter" && this._done()}
             />
@@ -378,9 +378,10 @@ export class FilterEditor extends LitElement {
       .segment button {
         flex: 1;
         min-height: 36px;
-        padding: 0 4px;
+        padding: 0 2px;
         border-radius: 7px;
-        font-size: 14px;
+        font-size: 13px;
+        white-space: nowrap;
       }
       .segment button.on {
         background: var(--r-card);

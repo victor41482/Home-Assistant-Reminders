@@ -246,5 +246,6 @@
   "error.filter_not_found": "The filter was not found.",
   "template.reminders_one": "{count} reminder",
   "template.sections_one": "{count} section",
-  "template.subtasks_one": "{count} subtask"
+  "template.subtasks_one": "{count} subtask",
+  "filter.name": "Filter name"
 }

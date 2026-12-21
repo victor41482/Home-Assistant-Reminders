@@ -246,5 +246,6 @@
   "error.filter_not_found": "Filteret blev ikke fundet.",
   "template.reminders_one": "{count} påmindelse",
   "template.sections_one": "{count} sektion",
-  "template.subtasks_one": "{count} underopgave"
+  "template.subtasks_one": "{count} underopgave",
+  "filter.name": "Filternavn"
 }
