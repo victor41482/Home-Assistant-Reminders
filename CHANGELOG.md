@@ -8,6 +8,8 @@
 - *Tilføj note* under titlen, når man skriver en ny påmindelse eller retter en
   i listen. Enter gemmer, Escape fortryder. På et
   fysisk tastatur giver Skift+Enter en ny linje i noten.
+- Rettet: appen kunne sidde fast i træk-tilstand (og ikke kunne scrolle), når man
+  skrev i en note eller gik videre til næste linje.
 
 ## 0.2.0
 

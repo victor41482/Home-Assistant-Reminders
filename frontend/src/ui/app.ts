@@ -1398,7 +1398,7 @@ export class ReminderApp extends LitElement {
     if (e.button !== 0) return;
     // A swipe may start on the (i) button: on a phone it sits where the thumb
     // starts a left swipe. A plain tap on it still opens the details.
-    const control = (e.target as HTMLElement).closest("input, button, a");
+    const control = (e.target as HTMLElement).closest("input, textarea, button, a");
     if (control && !control.classList.contains("info")) return;
     const rowEl = e.currentTarget as HTMLElement;
     const wrap = rowEl.parentElement as HTMLElement;
@@ -1409,7 +1409,7 @@ export class ReminderApp extends LitElement {
     let dx = 0;
     let longPress: number | undefined;
 
-    if (draggable && !r.completed) {
+    if (draggable && !r.completed && !this._editingId && !this._newRow) {
       longPress = window.setTimeout(() => {
         if (mode !== "pending") return;
         mode = "drag";
@@ -1442,6 +1442,7 @@ export class ReminderApp extends LitElement {
       rowEl.removeEventListener("pointermove", move);
       rowEl.removeEventListener("pointerup", up);
       rowEl.removeEventListener("pointercancel", up);
+      rowEl.removeEventListener("lostpointercapture", up);
       if (mode === "swipe") {
         rowEl.style.transition = "";
         rowEl.style.transform = "";
@@ -1459,6 +1460,9 @@ export class ReminderApp extends LitElement {
     rowEl.addEventListener("pointermove", move);
     rowEl.addEventListener("pointerup", up);
     rowEl.addEventListener("pointercancel", up);
+    // If the capture is lost (row re-rendered or moved), never stay stuck in
+    // drag mode: that blocks scrolling and looks like a freeze.
+    rowEl.addEventListener("lostpointercapture", up);
   }
 
   private async _drop(r: Reminder, y: number): Promise<void> {
