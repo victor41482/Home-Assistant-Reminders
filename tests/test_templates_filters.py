@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 
 from custom_components.ha_reminders.const import DOMAIN
+from custom_components.ha_reminders.errors import ListNotFoundError
 from custom_components.ha_reminders.models import (
     FilterDue,
     FilterQuery,
@@ -121,7 +122,7 @@ async def test_filter_crud(store: ReminderStore) -> None:
     assert [f.order for f in store.filters()] == [0]
     with pytest.raises(ReminderValidationError):
         store.get_filter(item.id)
-    with pytest.raises(ReminderValidationError):
+    with pytest.raises(ListNotFoundError):
         store.async_create_filter("Fejl", FilterQuery(list_ids=("nope",)))
 
 
