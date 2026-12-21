@@ -1,5 +1,7 @@
 # Pins Home Assistant to the version supported by the test harness.
 pytest-homeassistant-custom-component==0.13.375
+# habluetooth 10 removed recover_adapter, which this pytest plugin patches.
+habluetooth<10
 python-dateutil>=2.8.2
 # Assist tests (the conversation integration's requirements)
 hassil==3.12.1
