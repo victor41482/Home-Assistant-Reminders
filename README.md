@@ -27,7 +27,7 @@ Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 
 ## Krav
 
-- Home Assistant **2026.10** eller nyere
+- Home Assistant **2026.12** eller nyere (ældre versioner kan ikke bruge appen – opdatér Home Assistant først)
 - [HACS](https://hacs.xyz/) (anbefalet installationsmetode)
 
 ## Installation via HACS
