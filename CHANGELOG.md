@@ -2,6 +2,10 @@
 
 ## Ikke udgivet
 
+### Krav
+- Kræver nu Home Assistant **2026.12** eller nyere. HACS viser ikke opdateringen
+  til ældre versioner.
+
 ### Kortet og sidepanelet
 - Tryk på den tomme plads under påmindelserne for at tilføje en ny, også i de
   smarte lister (I dag, Planlagt, Markeret, Alle).
