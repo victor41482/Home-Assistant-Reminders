@@ -22,6 +22,7 @@ Alle data ligger **lokalt i Home Assistant**. Der er ingen cloud-synkronisering.
 - Underopgaver, gentagelser, prioritet, markering, tags, noter og URL
 - Påmindelser på tidspunkt, tidlig påmindelse og ved ankomst til eller afgang fra en zone
 - Notifikationer på telefonen med knapperne Fuldfør og Udsæt
+- Tavlevisning af en liste (sektionerne som kolonner), egne filtre som smarte lister og skabeloner til lister
 - Stemmestyring på dansk: *„Mind mig om at ringe til mor i morgen kl 8“*
 - Hver liste er også en `todo`-entitet, der kan bruges i automationer
 
@@ -96,6 +97,7 @@ påmindelser vises.
 | `ha_reminders.snooze` | Udsæt en påmindelse (standard som indstillet, 60 minutter). Datoen flyttes ikke, så gentagelser holder deres rytme |
 | `ha_reminders.flag` | Sæt eller fjern flag |
 | `ha_reminders.move` | Flyt til en anden placering, liste eller overordnet påmindelse |
+| `ha_reminders.apply_template` | Opret en ny liste fra en gemt skabelon (navn eller ID) |
 
 Listen kan angives med navn, liste-ID eller entitet. Eksempel:
 
@@ -210,6 +212,19 @@ Kortet ligner Påmindelser-appen på iPhone og iPad:
   en zone), tags, markering, prioritet, liste og underopgaver.
 - **Tilpasset gentagelse**: fx hver 2. uge mandag og onsdag. Alle gentagelser
   kan slutte på en dato eller efter et antal gange.
+- **Tavlevisning**: åbn ⋯ på en liste og vælg *Vis som tavle*. Hver sektion
+  bliver en kolonne (påmindelser uden sektion står i *Uden sektion*), og du
+  trækker kort mellem kolonnerne. *Ny sektion* tilføjer en kolonne, og
+  navnet øverst kan rettes. Valget gemmes pr. enhed og bruger.
+- **Egne filtre**: *Nyt filter* på forsiden laver en smart liste ud fra
+  betingelser: forfald (forfaldne, i dag, 7 dage, uden dato), markering,
+  mindste prioritet, lister og tags. Filteret står som en flise sammen med de
+  faste smarte lister og tæller åbne påmindelser. Ret eller slet det i ⋯.
+- **Skabeloner**: *Gem som skabelon* i ⋯ på en liste gemmer sektioner og
+  påmindelser med underopgaver (uden datoer og fuldførte). *Liste fra
+  skabelon* på forsiden opretter en ny liste ud fra den, og tjenesten
+  `ha_reminders.apply_template` kan gøre det i en automation, fx hver
+  fredag.
 - **Rediger** på forsiden: vis eller skjul smarte lister (gemmes pr. enhed og
   bruger), og træk i ≡ for at ændre rækkefølgen på dine lister.
 - **Swipe til venstre** på en påmindelse for *Markér* og *Slet*. Slet kan

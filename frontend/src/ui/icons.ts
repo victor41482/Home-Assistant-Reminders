@@ -16,6 +16,8 @@ export {
   mdiEyeOutline,
   mdiFlag,
   mdiFlagOutline,
+  mdiContentCopy,
+  mdiFilterVariant,
   mdiFormatListBulleted,
   mdiInformationOutline,
   mdiLinkVariant,
@@ -27,6 +29,8 @@ export {
   mdiPound,
   mdiRepeat,
   mdiTrayFull,
+  mdiViewAgenda,
+  mdiViewColumn,
 } from "@mdi/js";
 
 /** Render an MDI path as an inline SVG icon. */

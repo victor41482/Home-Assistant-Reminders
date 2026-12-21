@@ -358,3 +358,160 @@ def needs_early_alert(reminder: Reminder) -> bool:
         return False
     key = early_alert_key(reminder)
     return key is not None and key != reminder.early_alerted
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TemplateItem:
+    """A reminder in a list template (schema 1.4)."""
+
+    title: str
+    notes: str = ""
+    priority: Priority = Priority.NONE
+    flagged: bool = False
+    tags: tuple[str, ...] = ()
+    # Name of the template section the item belongs to, if any.
+    section: str | None = None
+    subtasks: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {
+            "title": self.title,
+            "notes": self.notes,
+            "priority": self.priority.value,
+            "flagged": self.flagged,
+            "tags": list(self.tags),
+            "section": self.section,
+            "subtasks": list(self.subtasks),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        return cls(
+            title=data["title"],
+            notes=data.get("notes") or "",
+            priority=Priority(data.get("priority", Priority.NONE)),
+            flagged=bool(data.get("flagged", False)),
+            tags=tuple(data.get("tags") or ()),
+            section=data.get("section"),
+            subtasks=tuple(data.get("subtasks") or ()),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ListTemplate:
+    """A reusable list: sections and reminders without dates (schema 1.4)."""
+
+    id: str
+    name: str
+    color: str = DEFAULT_COLOR
+    icon: str = DEFAULT_ICON
+    sections: tuple[str, ...] = ()
+    items: tuple[TemplateItem, ...] = ()
+    created: datetime = field(default_factory=dt_util.utcnow)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "color": self.color,
+            "icon": self.icon,
+            "sections": list(self.sections),
+            "items": [item.to_dict() for item in self.items],
+            "created": _dt_to_str(self.created),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        return cls(
+            id=data["id"],
+            name=data["name"],
+            color=data.get("color", DEFAULT_COLOR),
+            icon=data.get("icon", DEFAULT_ICON),
+            sections=tuple(data.get("sections") or ()),
+            items=tuple(TemplateItem.from_dict(i) for i in data.get("items") or ()),
+            created=_dt_from_str(data.get("created")) or dt_util.utcnow(),
+        )
+
+
+class FilterDue(StrEnum):
+    """Due-date condition of a saved filter."""
+
+    ANY = "any"
+    OVERDUE = "overdue"
+    TODAY = "today"  # today and earlier, as the smart list
+    WEEK = "week"  # within the next 7 days (and overdue)
+    NONE = "none"  # no due date
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FilterQuery:
+    """Conditions of a saved filter; all given conditions must match."""
+
+    # Any of these lists; empty means all lists.
+    list_ids: tuple[str, ...] = ()
+    # Reminders that have all of these tags.
+    tags: tuple[str, ...] = ()
+    due: FilterDue = FilterDue.ANY
+    flagged: bool | None = None
+    # At least this priority.
+    min_priority: Priority = Priority.NONE
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {
+            "list_ids": list(self.list_ids),
+            "tags": list(self.tags),
+            "due": self.due.value,
+            "flagged": self.flagged,
+            "min_priority": self.min_priority.value,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        return cls(
+            list_ids=tuple(data.get("list_ids") or ()),
+            tags=tuple(data.get("tags") or ()),
+            due=FilterDue(data.get("due", FilterDue.ANY)),
+            flagged=data.get("flagged"),
+            min_priority=Priority(data.get("min_priority", Priority.NONE)),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SavedFilter:
+    """A user-defined smart list (schema 1.4). Evaluated by the card."""
+
+    id: str
+    name: str
+    color: str = DEFAULT_COLOR
+    icon: str = DEFAULT_ICON
+    query: FilterQuery = field(default_factory=FilterQuery)
+    order: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dict."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "color": self.color,
+            "icon": self.icon,
+            "query": self.query.to_dict(),
+            "order": self.order,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Deserialize from a dict."""
+        return cls(
+            id=data["id"],
+            name=data["name"],
+            color=data.get("color", DEFAULT_COLOR),
+            icon=data.get("icon", DEFAULT_ICON),
+            query=FilterQuery.from_dict(data.get("query") or {}),
+            order=int(data.get("order", 0)),
+        )

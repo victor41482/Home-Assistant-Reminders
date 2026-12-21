@@ -54,4 +54,50 @@ export interface Reminder {
 export interface Snapshot {
   lists: ReminderList[];
   reminders: Reminder[];
+  templates?: ListTemplate[];
+  filters?: SavedFilter[];
+}
+
+export interface TemplateItem {
+  title: string;
+  notes: string;
+  priority: Priority;
+  flagged: boolean;
+  tags: string[];
+  /** Name of a section of the template. */
+  section: string | null;
+  subtasks: string[];
+}
+
+/** A reusable list (sections and reminders without dates). */
+export interface ListTemplate {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  sections: string[];
+  items: TemplateItem[];
+}
+
+export type FilterDue = "any" | "overdue" | "today" | "week" | "none";
+
+export interface FilterQuery {
+  /** Any of these lists; empty means all lists. */
+  list_ids: string[];
+  /** Reminders with all of these tags. */
+  tags: string[];
+  due: FilterDue;
+  flagged: boolean | null;
+  /** At least this priority. */
+  min_priority: Priority;
+}
+
+/** A user-defined smart list. */
+export interface SavedFilter {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  query: FilterQuery;
+  order: number;
 }

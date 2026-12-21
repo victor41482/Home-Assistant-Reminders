@@ -136,6 +136,20 @@
           "description": "ID på den påmindelse, den skal placeres efter. Tom placerer den øverst."
         }
       }
+    },
+    "apply_template": {
+      "name": "Opret liste fra skabelon",
+      "description": "Opretter en ny liste med sektioner og påmindelser fra en gemt skabelon.",
+      "fields": {
+        "template": {
+          "name": "Skabelon",
+          "description": "Skabelonens navn eller ID."
+        },
+        "name": {
+          "name": "Listenavn",
+          "description": "Navnet på den nye liste. Standard er skabelonens navn."
+        }
+      }
     }
   },
   "selector": {
@@ -211,6 +225,12 @@
     },
     "invalid_early_alert": {
       "message": "Den tidlige påmindelse skal være mellem 1 minut og 4 uger."
+    },
+    "template_not_found": {
+      "message": "Skabelonen {template_id} blev ikke fundet."
+    },
+    "filter_not_found": {
+      "message": "Det gemte filter {filter_id} blev ikke fundet."
     }
   },
   "options": {

@@ -118,7 +118,25 @@ reminders.push(r("l3", "Lav slides", { parent_id: parent.id }));
 reminders.push(r("l3", "Send til teamet", { parent_id: parent.id }));
 
 const listeners = new Set<(s: Snapshot) => void>();
-const emit = () => listeners.forEach((cb) => cb(structuredClone({ lists, reminders })));
+const templates: any[] = [
+  {
+    id: "t1",
+    name: "Rejsepakning",
+    color: "#34C759",
+    icon: "mdi:airplane",
+    sections: ["Tøj", "Elektronik"],
+    items: [
+      { title: "T-shirts", notes: "", priority: "none", flagged: false, tags: [], section: "Tøj", subtasks: [] },
+      { title: "Oplader", notes: "", priority: "none", flagged: false, tags: [], section: "Elektronik", subtasks: ["Telefon", "Computer"] },
+      { title: "Pas", notes: "", priority: "high", flagged: false, tags: [], section: null, subtasks: [] },
+    ],
+  },
+  { id: "t2", name: "Ugens indkøb", color: "#FF8D28", icon: "mdi:cart", sections: [], items: [{ title: "Mælk", notes: "", priority: "none", flagged: false, tags: [], section: null, subtasks: [] }], },
+];
+const filters: any[] = [
+  { id: "f1", name: "Denne uge", color: "#FF3B30", icon: "mdi:calendar-week", order: 0, query: { list_ids: [], tags: [], due: "week", flagged: null, min_priority: "none" } },
+];
+const emit = () => listeners.forEach((cb) => cb(structuredClone({ lists, reminders, templates, filters })));
 const find = (id: string) => reminders.find((x) => x.id === id)!;
 
 function normalizeDue(due: string | null | undefined): Partial<Reminder> {
@@ -176,6 +194,43 @@ const api: Record<string, (msg: any) => unknown> = {
     const list = lists.find((l) => l.id === list_id)!;
     list.sections = list.sections.filter((x) => x.id !== section_id);
     reminders.forEach((x) => x.section_id === section_id && (x.section_id = null));
+    return null;
+  },
+  "template/create": ({ list_id, name }) => {
+    const list = lists.find((l) => l.id === list_id)!;
+    const names = new Map(list.sections.map((x) => [x.id, x.name]));
+    const items = reminders
+      .filter((x) => x.list_id === list_id && x.parent_id === null && !x.completed)
+      .map((x) => ({ title: x.title, notes: x.notes, priority: x.priority, flagged: x.flagged, tags: x.tags, section: names.get(x.section_id ?? "") ?? null, subtasks: reminders.filter((c) => c.parent_id === x.id).map((c) => c.title) }));
+    const item = { id: `t${++seq}`, name, color: list.color, icon: list.icon, sections: list.sections.map((x) => x.name), items };
+    templates.push(item);
+    return item;
+  },
+  "template/delete": ({ template_id }) => {
+    templates.splice(templates.findIndex((x) => x.id === template_id), 1);
+    return null;
+  },
+  "template/apply": ({ template_id, name }) => {
+    const tpl = templates.find((x) => x.id === template_id);
+    const list = { id: `l${++seq}`, name, color: tpl.color, icon: tpl.icon, sections: [] as any[], order: lists.length, created: iso(now), updated: iso(now) };
+    lists.push(list);
+    for (const s of tpl.sections) list.sections.push({ id: `s${++seq}`, name: s });
+    for (const it of tpl.items) {
+      const section_id = list.sections.find((x) => x.name === it.section)?.id ?? null;
+      const parent = r(list.id, it.title, { section_id, priority: it.priority });
+      reminders.push(parent);
+      for (const sub of it.subtasks) reminders.push(r(list.id, sub, { parent_id: parent.id }));
+    }
+    return list;
+  },
+  "filter/create": ({ name, color, icon, query }) => {
+    const item = { id: `f${++seq}`, name, color, icon, query, order: filters.length };
+    filters.push(item);
+    return item;
+  },
+  "filter/update": ({ filter_id, type, id, ...rest }) => Object.assign(filters.find((x) => x.id === filter_id)!, rest),
+  "filter/delete": ({ filter_id }) => {
+    filters.splice(filters.findIndex((x) => x.id === filter_id), 1);
     return null;
   },
   "list/create": ({ name, color, icon }) => {

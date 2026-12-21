@@ -6,7 +6,8 @@ import { styleMap } from "lit/directives/style-map.js";
 
 import { displayColor } from "../data/colors";
 import { type Clock, dayKey, formatDue, formatTime, isOverdue } from "../data/dates";
-import type { Reminder, ReminderList, Snapshot } from "../data/model";
+import { filterCount, filterSections } from "../data/filters";
+import type { Reminder, ReminderList, SavedFilter, Snapshot } from "../data/model";
 import {
   SMART_LISTS,
   type Section,
@@ -20,6 +21,7 @@ import {
 } from "../data/smart";
 import { type Translate, translator, uiLanguage } from "../localize";
 import type { HomeAssistant } from "../types";
+import "./board";
 import "./detail-sheet";
 import type { DetailResult } from "./detail-sheet";
 import {
@@ -32,6 +34,7 @@ import {
   mdiDelete,
   mdiDotsHorizontal,
   mdiDragHorizontalVariant,
+  mdiFilterVariant,
   mdiFlag,
   mdiInformationOutline,
   mdiMagnify,
@@ -40,16 +43,22 @@ import {
   mdiPlusCircle,
   mdiRepeat,
   mdiTrayFull,
+  mdiViewAgenda,
 } from "./icons";
+import "./filter-editor";
+import type { FilterEditorResult } from "./filter-editor";
 import "./list-editor";
 import type { ListEditorResult } from "./list-editor";
 import { appStyles } from "./app-styles";
+import "./template-sheet";
+import type { TemplateSheetResult } from "./template-sheet";
 import { motion, reducedMotion, tokens } from "./styles";
 
 export type Route =
   | { kind: "home" }
   | { kind: "smart"; id: SmartListId }
-  | { kind: "list"; id: string };
+  | { kind: "list"; id: string }
+  | { kind: "filter"; id: string };
 
 export interface AppConfig {
   start?: string;
@@ -125,6 +134,13 @@ export class ReminderApp extends LitElement {
   @state() private _detail: { id?: string; defaults?: Partial<Reminder> } | null = null;
 
   @state() private _listEditor: { id?: string } | null = null;
+
+  @state() private _filterEditor: { id?: string } | null = null;
+
+  @state() private _templateSheet: { mode: "apply" | "save"; list?: ReminderList } | null = null;
+
+  /** Lists shown as a board on this device. */
+  @state() private _boards: string[] = [];
 
   @state() private _menu = false;
 
@@ -202,6 +218,7 @@ export class ReminderApp extends LitElement {
     if (changed.has("hass") && this._hiddenKey !== this._hiddenLoadedKey) {
       this._hiddenLoadedKey = this._hiddenKey;
       this._hiddenSmart = this._loadHiddenSmart();
+      this._boards = this._loadBoards();
     }
   }
 
@@ -236,6 +253,12 @@ export class ReminderApp extends LitElement {
         (l) => l.id === start || l.name.toLocaleLowerCase() === start.toLocaleLowerCase(),
       );
       if (list) this._route = { kind: "list", id: list.id };
+      else {
+        const filter = (this._snapshot.filters ?? []).find(
+          (f) => f.id === start || f.name.toLocaleLowerCase() === start.toLocaleLowerCase(),
+        );
+        if (filter) this._route = { kind: "filter", id: filter.id };
+      }
     }
   }
 
@@ -288,6 +311,10 @@ export class ReminderApp extends LitElement {
 
   private _list(id: string): ReminderList | undefined {
     return this._snapshot?.lists.find((l) => l.id === id);
+  }
+
+  private _filters(): SavedFilter[] {
+    return [...(this._snapshot?.filters ?? [])].sort((a, b) => a.order - b.order);
   }
 
   private _sortedLists(): ReminderList[] {
@@ -412,6 +439,12 @@ export class ReminderApp extends LitElement {
               <h2 class="lists-header">${this.t("home.my_lists")}</h2>
               ${this._editHome ? this._renderListEditorRows() : this._renderListRows()}
             `}
+        <div class="home-extras">
+          <button @click=${() => (this._filterEditor = {})}>${icon(mdiFilterVariant)} ${this.t("home.new_filter")}</button>
+          <button @click=${() => (this._templateSheet = { mode: "apply" })}>
+            ${icon(mdiViewAgenda)} ${this.t("home.from_template")}
+          </button>
+        </div>
         <div class="home-footer">
           <button class="new-reminder" @click=${() => this._openCreate()}>
             ${icon(mdiPlusCircle)} ${this.t("home.new_reminder")}
@@ -426,8 +459,21 @@ export class ReminderApp extends LitElement {
     const snapshot = this._snapshot!;
     const clock = this._clock;
     const shown = SMART_LISTS.filter((id) => !this._hiddenSmart.includes(id));
-    if (!shown.length) return nothing;
+    const filters = this._filters();
+    if (!shown.length && !filters.length) return nothing;
     return html`<div class="tiles">
+      ${filters.map((filter) => {
+        const active = this._split && this._contentRoute.kind === "filter" && this._contentRoute.id === filter.id;
+        return html`<button
+          class=${classMap({ tile: true, filter: true, active })}
+          style=${styleMap({ "--tile-color": this._color(filter.color) })}
+          @click=${() => this._navigate({ kind: "filter", id: filter.id })}
+        >
+          <span class="tile-icon"><ha-icon .icon=${filter.icon}></ha-icon></span>
+          <span class="tile-count">${filterCount(filter, snapshot, clock)}</span>
+          <span class="tile-title">${filter.name}</span>
+        </button>`;
+      })}
       ${shown.map((id) => {
         const meta = this._smartMeta(id);
         const active = this._contentRoute.kind === "smart" && this._contentRoute.id === id && this._split;
@@ -618,6 +664,10 @@ export class ReminderApp extends LitElement {
       </div>`;
     }
     if (route.kind === "smart") return this._renderSmart(route.id);
+    if (route.kind === "filter") {
+      const filter = this._filters().find((f) => f.id === route.id);
+      if (filter) return this._renderFilter(filter);
+    }
     if (route.kind === "list") {
       const list = this._list(route.id);
       if (list) return this._renderList(list);
@@ -693,6 +743,37 @@ export class ReminderApp extends LitElement {
           </button>`
         : nothing}
     </div>`;
+  }
+
+  private _renderFilter(filter: SavedFilter) {
+    const color = this._color(filter.color);
+    const sections = this._real(filterSections(filter, this._lingerView(), this._clock));
+    const total = sections.reduce((n, s) => n + s.reminders.length, 0);
+    const menu = html`
+      <button @click=${() => (this._filterEditor = { id: filter.id })}>${this.t("filter.edit")}</button>
+      <button class="destructive" @click=${() => this._confirmDeleteFilter(filter)}>${this.t("filter.delete")}</button>
+    `;
+    return html`<div class="page" style=${styleMap({ "--page-color": color })}>
+      ${this._renderPageHeader(menu)}
+      <h1 class="page-title">${filter.name}</h1>
+      <div class="sections">
+        ${sections.map((section) =>
+          this._renderSection(section, { color: section.list?.color, showList: false, sectionTitleColor: this._color(section.list!.color) }),
+        )}
+      </div>
+      ${total === 0 ? html`<div class="tap-add disabled"><div class="empty">${this.t("filter.empty")}</div></div>` : nothing}
+    </div>`;
+  }
+
+  private _confirmDeleteFilter(filter: SavedFilter): void {
+    this._menu = false;
+    this._confirm = {
+      text: this.t("filter.delete_confirm", { name: filter.name }),
+      action: async () => {
+        this._navigate({ kind: "home" });
+        await this._ws("filter/delete", { filter_id: filter.id });
+      },
+    };
   }
 
   /**
@@ -787,12 +868,19 @@ export class ReminderApp extends LitElement {
     ])[0].reminders;
     const completedCount = snapshot.reminders.filter((r) => r.list_id === list.id && r.completed).length;
     const sections = listSections(list, reminders);
+    const board = this._boards.includes(list.id);
     const menu = html`
       <button @click=${() => (this._listEditor = { id: list.id })}>${this.t("list.info")}</button>
-      <button @click=${() => this._startNewSection()}>${this.t("list.add_section")}</button>
+      <button @click=${() => this._toggleBoard(list.id)}>
+        ${board ? this.t("list.view_list") : this.t("list.view_board")}
+      </button>
+      ${board
+        ? nothing
+        : html`<button @click=${() => this._startNewSection()}>${this.t("list.add_section")}</button>`}
       <button @click=${() => this._toggleCompleted(key)}>
         ${this.t(showCompleted ? "list.hide_completed" : "list.show_completed")}
       </button>
+      <button @click=${() => (this._templateSheet = { mode: "save", list })}>${this.t("list.save_template")}</button>
       <button class="destructive" @click=${() => this._confirmDeleteList(list)}>${this.t("list.delete")}</button>
     `;
     return html`<div class="page" style=${styleMap({ "--page-color": this._color(list.color) })}>
@@ -806,7 +894,34 @@ export class ReminderApp extends LitElement {
             </button>
           </div>`
         : nothing}
-      <div class="sections">
+      ${board
+        ? html`<ha-reminders-board
+            .sections=${sections}
+            .subtasks=${reminders.filter((r) => r.parent_id !== null)}
+            .clock=${this._clock}
+            .t=${this.t}
+            .color=${this._color(list.color)}
+            .dark=${this._dark}
+            @board-open=${(e: CustomEvent<{ id: string }>) => (this._detail = { id: e.detail.id })}
+            @board-toggle=${(e: CustomEvent<{ id: string }>) => this._boardToggle(e.detail.id)}
+            @board-add=${(e: CustomEvent<{ sectionId: string | null; title: string }>) =>
+              this._ws("reminder/create", {
+                list_id: list.id,
+                title: e.detail.title,
+                ...(e.detail.sectionId ? { section_id: e.detail.sectionId } : {}),
+              })}
+            @board-move=${(e: CustomEvent<{ id: string; sectionId?: string | null; previousId: string | null }>) =>
+              this._ws("reminder/move", {
+                reminder_id: e.detail.id,
+                previous_id: e.detail.previousId,
+                ...(e.detail.sectionId !== undefined ? { section_id: e.detail.sectionId } : {}),
+              })}
+            @board-add-section=${(e: CustomEvent<{ name: string }>) => this._createSection(list, e.detail.name)}
+            @board-rename-section=${(e: CustomEvent<{ sectionId: string; name: string; current: string }>) =>
+              this._renameSectionTo(list, e.detail.sectionId, e.detail.current, e.detail.name)}
+          ></ha-reminders-board>`
+        : nothing}
+      <div class="sections" ?hidden=${board}>
         ${sections.map((section) =>
           this._renderSection(section, {
             color: list.color,
@@ -830,7 +945,9 @@ export class ReminderApp extends LitElement {
             </section>`
           : nothing}
       </div>
-      ${this._renderTapToAdd(
+      ${board
+        ? nothing
+        : html`${this._renderTapToAdd(
         () => {
           const last = sections.at(-1);
           return {
@@ -846,7 +963,7 @@ export class ReminderApp extends LitElement {
         @click=${() => this._startNewRow({ listId: list.id, sectionKey: list.id })}
       >
         ${icon(mdiPlusCircle)} ${this.t("list.new_reminder")}
-      </button>
+      </button>`}
     </div>`;
   }
 
@@ -1081,6 +1198,25 @@ export class ReminderApp extends LitElement {
             .dark=${this._dark}
             @editor-close=${this._listEditorClosed}
           ></ha-reminders-list-editor>`
+        : nothing}
+      ${this._filterEditor
+        ? html`<ha-reminders-filter-editor
+            .filter=${this._filterEditor.id ? this._filters().find((f) => f.id === this._filterEditor!.id) : undefined}
+            .snapshot=${this._snapshot}
+            .t=${this.t}
+            .dark=${this._dark}
+            @editor-close=${this._filterEditorClosed}
+          ></ha-reminders-filter-editor>`
+        : nothing}
+      ${this._templateSheet
+        ? html`<ha-reminders-template-sheet
+            .mode=${this._templateSheet.mode}
+            .templates=${this._snapshot?.templates ?? []}
+            .suggestion=${this._templateSheet.list?.name ?? ""}
+            .t=${this.t}
+            .dark=${this._dark}
+            @sheet-close=${this._templateSheetClosed}
+          ></ha-reminders-template-sheet>`
         : nothing}
       ${this._confirm
         ? html`<div class="backdrop" @click=${() => (this._confirm = null)}>
@@ -1373,6 +1509,49 @@ export class ReminderApp extends LitElement {
     await this._ws(e.detail.type, e.detail.data);
   }
 
+  private async _filterEditorClosed(e: CustomEvent<FilterEditorResult | null>): Promise<void> {
+    const result = e.detail;
+    const editing = this._filterEditor;
+    this._filterEditor = null;
+    if (!result) return;
+    if (editing?.id) {
+      await this._ws("filter/update", { filter_id: editing.id, ...result });
+    } else {
+      const created = await this._ws<SavedFilter>("filter/create", { ...result });
+      if (created) this._navigate({ kind: "filter", id: created.id });
+    }
+  }
+
+  private async _templateSheetClosed(e: CustomEvent<TemplateSheetResult | null>): Promise<void> {
+    const result = e.detail;
+    const sheet = this._templateSheet;
+    this._templateSheet = null;
+    if (!result) return;
+    if (result.action === "save" && sheet?.list) {
+      await this._ws("template/create", { list_id: sheet.list.id, name: result.name });
+      this._toast(this.t("template.saved", { name: result.name }));
+    } else if (result.action === "apply") {
+      const created = await this._ws<ReminderList>("template/apply", {
+        template_id: result.templateId,
+        name: result.name,
+      });
+      if (created) this._navigate({ kind: "list", id: created.id });
+    } else if (result.action === "delete") {
+      const template = this._snapshot?.templates?.find((x) => x.id === result.templateId);
+      this._confirm = {
+        text: this.t("template.delete_confirm", { name: template?.name ?? "" }),
+        action: async () => {
+          await this._ws("template/delete", { template_id: result.templateId });
+          this._templateSheet = { mode: "apply" };
+        },
+      };
+    }
+  }
+
+  private _toast(message: string): void {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+  }
+
   private async _listEditorClosed(e: CustomEvent<ListEditorResult | null>): Promise<void> {
     const result = e.detail;
     const editing = this._listEditor;
@@ -1513,6 +1692,46 @@ export class ReminderApp extends LitElement {
     this._newSection = false;
     const name = value.trim();
     if (name) await this._ws("section/create", { list_id: list.id, name });
+  }
+
+  private async _boardToggle(id: string): Promise<void> {
+    const r = this._snapshot?.reminders.find((x) => x.id === id);
+    if (r) await this._toggle(r);
+  }
+
+  private get _boardsKey(): string {
+    return `ha_reminders:${this.hass?.user?.id ?? "default"}:board_lists`;
+  }
+
+  private _loadBoards(): string[] {
+    try {
+      const value = JSON.parse(window.localStorage.getItem(this._boardsKey) ?? "[]");
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private _toggleBoard(listId: string): void {
+    this._menu = false;
+    this._boards = this._boards.includes(listId) ? this._boards.filter((id) => id !== listId) : [...this._boards, listId];
+    try {
+      window.localStorage.setItem(this._boardsKey, JSON.stringify(this._boards));
+    } catch {
+      // Private mode: keep the choice for this session only.
+    }
+  }
+
+  /** Rename from the board; an empty name offers to delete the section. */
+  private async _renameSectionTo(list: ReminderList, sectionId: string, current: string, name: string): Promise<void> {
+    if (!name) {
+      this._confirm = {
+        text: this.t("list.delete_section_confirm", { name: current }),
+        action: () => this._ws("section/delete", { list_id: list.id, section_id: sectionId }),
+      };
+      return;
+    }
+    await this._ws("section/update", { list_id: list.id, section_id: sectionId, name });
   }
 
   private async _renameSection(

@@ -6,6 +6,15 @@
 - Kræver nu Home Assistant **2026.12** eller nyere. HACS viser ikke opdateringen
   til ældre versioner.
 
+### Nyt
+- **Tavlevisning** af en liste: sektionerne bliver kolonner, og kortene kan
+  trækkes mellem dem. Vælges i ⋯ på listen og gemmes pr. enhed.
+- **Egne filtre** (smarte lister): forfald, markering, mindste prioritet,
+  lister og tags. De vises som fliser på forsiden og tæller åbne påmindelser.
+- **Skabeloner**: gem en liste som skabelon og opret nye lister ud fra den,
+  også fra automationer med den nye tjeneste `ha_reminders.apply_template`.
+- Lagringsskemaet er nu 1.4. Eksisterende data opdateres uden ændringer.
+
 ### Kortet og sidepanelet
 - Tryk på den tomme plads under påmindelserne for at tilføje en ny, også i de
   smarte lister (I dag, Planlagt, Markeret, Alle).
